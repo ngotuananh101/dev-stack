@@ -215,17 +215,23 @@ class Databases extends _$Databases {
         throw Exception('Create DB error: ${createDb.stderr}');
       }
 
-      // 2. Create User and GRANT
-      final grantRes = await runPostgres(cliPath, [
+      // Create the role and transfer ownership in a single transaction. On
+      // PostgreSQL 15+, the default public schema belongs to pg_database_owner;
+      // a database-level GRANT alone does not let the role create tables there.
+      final ownerRes = await runPostgres(cliPath, [
         '-U',
         'postgres',
         '-c',
-        'CREATE USER "$user" WITH PASSWORD \'$safePassword\'; GRANT ALL PRIVILEGES ON DATABASE "$name" TO "$user";',
+        'CREATE USER "$user" WITH PASSWORD \'$safePassword\'; '
+            'ALTER DATABASE "$name" OWNER TO "$user";',
       ], app);
-      if (grantRes.exitCode != 0) {
-        // Same orphan-DB concern as MySQL: roll back the created database.
+      if (ownerRes.exitCode != 0) {
+        // The role creation rolls back with the failed ownership transfer;
+        // CREATE DATABASE ran separately and needs explicit cleanup.
         await _safeDropDatabase(cliPath, name, isPostgres: true, app: app);
-        throw Exception('Grant error: ${grantRes.stderr}');
+        throw Exception(
+          'Create PostgreSQL database user error: ${ownerRes.stderr}',
+        );
       }
     } else {
       throw Exception('Engine ${app.appId} not supported for creation yet');
