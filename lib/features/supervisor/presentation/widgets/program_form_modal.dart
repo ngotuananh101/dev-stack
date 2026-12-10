@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
+import 'package:dev_stack/core/services/directory_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -102,7 +102,7 @@ class _ProgramFormModalState extends ConsumerState<ProgramFormModal> {
   }
 
   Future<void> _pickDirectory() async {
-    final path = await FilePicker.getDirectoryPath();
+    final path = await pickLocalDirectory();
     if (path != null) setState(() => _workingDir.text = path);
   }
 
@@ -379,9 +379,7 @@ class _ProgramFormModalState extends ConsumerState<ProgramFormModal> {
                                     return null;
                                   },
                                 ),
-                                _fieldCaption(
-                                  'Rolling window, in seconds',
-                                ),
+                                _fieldCaption('Rolling window, in seconds'),
                               ],
                             ),
                           ),

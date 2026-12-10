@@ -1,5 +1,8 @@
 import 'dart:io';
 import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart'
+    show ProviderListenableSelect;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 // window_manager 0.6 re-exports nativeapi's windowing API; the tray and window
 // types here all come from nativeapi, so this file names its source directly
@@ -8,16 +11,19 @@ import 'package:nativeapi/nativeapi.dart';
 // `ImageAsset.fromAsset` lives in `nativeapi_flutter` since nativeapi 0.4;
 // the tray icon still resolves its image through it.
 import 'package:nativeapi_flutter/nativeapi_flutter.dart' show ImageAsset;
-import 'package:launch_at_startup/launch_at_startup.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+
 import '../../features/apps/domain/app_model.dart';
 import '../../features/apps/data/apps_provider.dart';
 import '../../features/apps/data/app_service_manager.dart';
 import '../../features/settings/data/settings_provider.dart';
+
 import 'package:dev_stack/core/services/log_service.dart';
+
 import '../../features/sites/data/cli_process_manager.dart';
 import '../../features/supervisor/data/supervisor_manager.dart';
 import '../../features/cron/data/cron_scheduler_service.dart';
+import 'launch_at_login_service.dart';
 import 'linux_desktop_service.dart';
 import 'window_api.dart';
 
@@ -74,7 +80,6 @@ class WindowService extends _$WindowService {
     });
 
     _initSystemTray();
-    await _initAutoStart();
 
     // Lắng nghe thay đổi của apps để cập nhật Menu Tray
     ref.listen(appsProvider, (previous, next) {
@@ -83,14 +88,17 @@ class WindowService extends _$WindowService {
       }
     });
 
-    // Lắng nghe thay đổi của settings để cập nhật Auto-start
-    ref.listen(settingsProvider, (previous, next) {
-      if (next.hasValue) {
-        _initAutoStart();
-      }
-    });
+    if (Platform.isWindows || Platform.isLinux) {
+      ref.listen(
+        settingsProvider.select((state) => state.value?.autoStartWithWindows),
+        (_, enabled) {
+          if (enabled != null) unawaited(_syncAutoStart());
+        },
+        fireImmediately: true,
+      );
+    }
 
-    // Khởi tạo menu và auto-start lần đầu
+    // Khởi tạo menu lần đầu
     final initialApps = ref.read(appsProvider).value;
     if (initialApps != null) {
       _updateTrayMenu(initialApps);
@@ -175,7 +183,7 @@ class WindowService extends _$WindowService {
       // MenuItem.createWithLabelAndType() return null on failure and _TrayMenu
       // turns that into a StateError. This runs in a Timer callback, where an
       // escaping exception is an unhandled async error, so catch it the same way
-      // _initSystemTray and _initAutoStart do.
+      // _initSystemTray and _syncAutoStart do.
       try {
         final manager = ref.read(appServiceManagerProvider);
         final runningApps = apps
@@ -262,35 +270,28 @@ class WindowService extends _$WindowService {
 
   // --- Auto start ---
 
-  Future<void> _initAutoStart() async {
+  Future<void> _syncAutoStart() async {
     try {
-      PackageInfo packageInfo = await PackageInfo.fromPlatform();
-      String appName = packageInfo.appName.isNotEmpty
-          ? packageInfo.appName
-          : "Ponta DevStack";
+      final packageInfo = await PackageInfo.fromPlatform();
+      if (!ref.mounted) return;
 
+      // Read the latest preference after the asynchronous package lookup.
+      final enabled = ref.read(settingsProvider).value?.autoStartWithWindows;
+      if (enabled == null) return;
+      final appName = packageInfo.appName.isNotEmpty
+          ? packageInfo.appName
+          : 'Ponta DevStack';
       final appPath = Platform.isLinux
           ? (Platform.environment['APPIMAGE'] ?? Platform.resolvedExecutable)
           : Platform.resolvedExecutable;
 
-      launchAtStartup.setup(
+      syncLaunchAtLogin(
+        enabled: enabled,
         appName: appName,
-        appPath: appPath,
-        args: ['--minimized'],
+        executablePath: appPath,
       );
-
-      final settings = await ref.read(settingsProvider.future);
-      if (settings.autoStartWithWindows) {
-        await launchAtStartup.enable();
-        AppLogger.info('Auto-start enabled with --minimized');
-      } else {
-        if (await launchAtStartup.isEnabled()) {
-          await launchAtStartup.disable();
-          AppLogger.info('Auto-start disabled');
-        }
-      }
     } catch (e) {
-      AppLogger.error('Auto-start initialization failed: $e');
+      AppLogger.error('Failed to synchronize auto-start: $e');
     }
   }
 

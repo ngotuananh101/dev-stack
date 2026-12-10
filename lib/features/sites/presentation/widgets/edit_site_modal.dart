@@ -1,7 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:file_picker/file_picker.dart';
+import 'package:dev_stack/core/services/directory_picker.dart';
+
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_size.dart';
 import '../../domain/site_model.dart';
@@ -181,7 +182,7 @@ class _GeneralTabState extends ConsumerState<_GeneralTab> {
   }
 
   Future<void> _pickDirectory() async {
-    String? result = await FilePicker.getDirectoryPath();
+    String? result = await pickLocalDirectory();
     if (result != null) {
       setState(() => _rootDirController.text = result);
     }

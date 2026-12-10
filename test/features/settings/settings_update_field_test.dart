@@ -98,9 +98,7 @@ void main() {
           if (next.hasValue) emitted.add(next.value!);
         });
 
-        // `launchAtStartup` has no plugin in tests, so the enable call is
-        // swallowed by updateField's try/catch — the state write is what is
-        // under test here.
+        // The window service owns native registration; this only persists settings.
         await container
             .read(settingsProvider.notifier)
             .updateField(autoStartWithWindows: true);

@@ -1,9 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:file_picker/file_picker.dart';
+import 'package:dev_stack/core/services/directory_picker.dart';
+
 import 'dart:io';
+
 import 'package:path/path.dart' as p;
+
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_size.dart';
 import '../../../../shared/utils/app_dialogs.dart';
@@ -254,7 +257,7 @@ class _SitesPageState extends ConsumerState<SitesPage> {
     final settings = settingsAsync.value;
     if (settings == null) return;
 
-    final path = await FilePicker.getDirectoryPath();
+    final path = await pickLocalDirectory();
     if (path == null) return;
 
     final dir = Directory(path);

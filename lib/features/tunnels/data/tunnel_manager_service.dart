@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:isar_plus/isar_plus.dart';
 import 'package:dio/dio.dart';
+
 import '../../../core/services/background_process.dart';
 import '../../../core/services/log_service.dart';
 import '../../../core/database/isar_provider.dart';
@@ -16,8 +18,10 @@ import 'drivers/cloudflare_driver.dart';
 import 'drivers/ngrok_driver.dart';
 import 'tunnel_downloader_service.dart';
 
-typedef ProcessStarter =
-    Future<dynamic> Function(String executable, List<String> arguments);
+typedef ProcessStarter = Future<dynamic> Function(
+  String executable,
+  List<String> arguments,
+);
 typedef ProcessStopper = Future<void> Function(int pid);
 
 @visibleForTesting
@@ -77,14 +81,12 @@ class TunnelManagerService {
 
   TunnelManagerService({
     TunnelDownloaderService? downloader,
-    LogService? logger,
-    Isar? isar,
+    this._logger,
+    this._isar,
     Map<String, TunnelDriver>? drivers,
     ProcessStarter? startProcessFn,
     ProcessStopper? stopProcessFn,
   }) : _downloader = downloader ?? TunnelDownloaderService(),
-       _logger = logger,
-       _isar = isar,
        _drivers =
            drivers ??
            {'cloudflare': CloudflareDriver(), 'ngrok': NgrokDriver()},

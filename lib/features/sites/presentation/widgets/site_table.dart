@@ -421,25 +421,72 @@ class SiteTable extends ConsumerWidget {
       );
     }
 
-    // Linux terminal launch
-    String bashInit = '';
-    if (phpDir != null) {
-      bashInit += 'export PATH="$phpDir:\$PATH"; ';
-    }
-    bashInit +=
-        'echo "=========================================="; '
-        'echo " $title"; '
-        'echo "=========================================="; '
-        'echo "Site Path: $sitePath"; ';
-    if (phpDir != null) {
-      bashInit += 'echo "PHP Path : $phpDir"; php -v; ';
-    }
-    bashInit += 'echo ""; exec bash';
+    // Keep paths and titles as arguments, not interpolated shell source.
+    const bashInit = r'''
+printf '%s\n' '==========================================' " $1" \
+  '==========================================' "Site Path: $2"
+if [ -n "$3" ]; then
+  export PATH="$3:$PATH"
+  printf '%s\n' "PHP Path : $3"
+  php -v
+fi
+printf '\n'
+exec bash
+''';
 
     return (
       executable: 'x-terminal-emulator',
-      arguments: ['-e', 'bash', '-c', bashInit],
+      arguments: [
+        '-e',
+        'bash',
+        '-c',
+        bashInit,
+        'dev-stack-site-terminal',
+        title,
+        sitePath,
+        phpDir ?? '',
+      ],
       runInShell: false,
+    );
+  }
+
+  @visibleForTesting
+  static Future<void> launchLinuxTerminal({
+    required String sitePath,
+    String? phpDir,
+    String? domain,
+    required Future<void> Function(String, List<String>, String) start,
+  }) async {
+    final spec = buildTerminalLaunchSpec(
+      isLinux: true,
+      sitePath: sitePath,
+      phpDir: phpDir,
+      domain: domain,
+    );
+    final command = spec.arguments.sublist(1);
+    final candidates = <(String, List<String>)>[
+      ('xdg-terminal-exec', command),
+      (
+        'ptyxis',
+        ['--new-window', '--working-directory=$sitePath', '--', ...command],
+      ),
+      ('gnome-terminal', ['--working-directory=$sitePath', '--', ...command]),
+      (spec.executable, spec.arguments),
+      ('xterm', spec.arguments),
+    ];
+    ProcessException? lastError;
+    for (final (executable, arguments) in candidates) {
+      try {
+        await start(executable, arguments, sitePath);
+        return;
+      } on ProcessException catch (error) {
+        lastError = error;
+      }
+    }
+    throw ProcessException(
+      'terminal',
+      const [],
+      'No supported terminal could be started. Last error: $lastError',
     );
   }
 
@@ -463,31 +510,29 @@ class SiteTable extends ConsumerWidget {
     }
 
     final workingDir = site.rootDir;
-    final launchSpec = buildTerminalLaunchSpec(
-      isLinux: Platform.isLinux,
-      sitePath: workingDir,
-      phpDir: phpDir,
-      domain: site.domain,
-    );
-
+    final context = ref.context;
     try {
       if (Platform.isLinux) {
-        // Attempt x-terminal-emulator, fallback to gnome-terminal / xterm
-        try {
-          await Process.start(
-            launchSpec.executable,
-            launchSpec.arguments,
-            workingDirectory: workingDir,
-          );
-        } catch (_) {
-          await Process.start('xterm', [
-            '-e',
-            'bash',
-            '-c',
-            launchSpec.arguments.last,
-          ], workingDirectory: workingDir);
-        }
+        await launchLinuxTerminal(
+          sitePath: workingDir,
+          phpDir: phpDir,
+          domain: site.domain,
+          start: (executable, arguments, workingDirectory) async {
+            await Process.start(
+              executable,
+              arguments,
+              workingDirectory: workingDirectory,
+              mode: ProcessStartMode.detached,
+            );
+          },
+        );
       } else {
+        final launchSpec = buildTerminalLaunchSpec(
+          isLinux: false,
+          sitePath: workingDir,
+          phpDir: phpDir,
+          domain: site.domain,
+        );
         await Process.start(
           launchSpec.executable,
           launchSpec.arguments,
@@ -497,6 +542,13 @@ class SiteTable extends ConsumerWidget {
       }
     } catch (e) {
       AppLogger.error('Failed to open terminal for ${site.domain}: $e');
+      if (context.mounted) {
+        await AppDialogs.showError(
+          context,
+          title: 'Could not open terminal',
+          message: 'Check that the site directory exists and a supported terminal is installed.',
+        );
+      }
     }
   }
 }

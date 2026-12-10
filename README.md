@@ -6,8 +6,8 @@
 
 **A modern, blazing-fast, and hardened local web development environment for Windows & Linux.**
 
-[![Flutter](https://img.shields.io/badge/Flutter-3.47-02569B?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev)
-[![Dart](https://img.shields.io/badge/Dart-3.13-0175C2?style=for-the-badge&logo=dart&logoColor=white)](https://dart.dev)
+[![Flutter](https://img.shields.io/badge/Flutter-3.50-02569B?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev)
+[![Dart](https://img.shields.io/badge/Dart-3.14-0175C2?style=for-the-badge&logo=dart&logoColor=white)](https://dart.dev)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-blue?style=for-the-badge&logo=linux&logoColor=white)](#-supported-platforms)
 [![Tests](https://img.shields.io/badge/Tests-1059%20Passing-success?style=for-the-badge&logo=githubactions&logoColor=white)](#-code-quality--testing)
 [![License](https://img.shields.io/badge/License-Proprietary-orange?style=for-the-badge)](#-license)
@@ -126,9 +126,9 @@
 
 ### Prerequisites
 
-- **Dart SDK**: `^3.10.4`; the project is built and tested on **Flutter 3.47.x** (`stable`).
+- **Flutter SDK**: **3.50.0 or later** on the stable channel, with **Dart 3.14.0 or later** (before Dart 4).
 - **Windows**: Visual Studio 2022 with the "Desktop development with C++" workload.
-- **Linux**: `clang`, `cmake`, `ninja-build`, `pkg-config`, `libgtk-3-dev`, `liblzma-dev`, `libayatana-appindicator3-dev`.
+- **Linux**: `clang`, `cmake`, `ninja-build`, `pkg-config`, `libgtk-3-dev`, `liblzma-dev`, `libayatana-appindicator3-dev`. Folder selection requires an XDG desktop portal backend that supports `FileChooser`.
 - **Optional on Linux**: `nss-tools`/`libnss3-tools` (the `certutil` binary mkcert needs so Firefox and Chrome trust the local CA). The app offers to install it when it is missing.
 
 ### Building & Running from Source

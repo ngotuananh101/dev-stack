@@ -33,7 +33,7 @@ final class WindowServiceProvider
   WindowService create() => WindowService();
 }
 
-String _$windowServiceHash() => r'cf0a8ba52bcf631dba955270668988d9b3519d7c';
+String _$windowServiceHash() => r'721229a3a035ac9542be9bffb62af24674dae090';
 
 abstract class _$WindowService extends $AsyncNotifier<void> {
   FutureOr<void> build();

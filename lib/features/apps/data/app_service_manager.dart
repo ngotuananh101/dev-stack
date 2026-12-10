@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+
 import '../domain/app_model.dart';
 import 'app_installer_service.dart';
 import '../../../core/services/background_process.dart';
@@ -47,11 +49,10 @@ class AppServiceManager {
 
   AppServiceManager(
     this._logger, {
-    Future<List<String>> Function(String, List<String>)? runProcess,
+    this._runProcess,
     bool Function()? platformIsWindows,
     bool Function()? platformIsLinux,
-  }) : _runProcess = runProcess,
-       _isWindows = platformIsWindows ?? (() => Platform.isWindows),
+  }) : _isWindows = platformIsWindows ?? (() => Platform.isWindows),
        _isLinux = platformIsLinux ?? (() => Platform.isLinux);
 
   /// Runs an executable via the injected runner (tests) or [BackgroundProcess.run]
@@ -434,9 +435,8 @@ class AppServiceManager {
         continue;
       }
       final domain = p.basenameWithoutExtension(entry.path);
-      await Directory(
-        p.join(AppConfig.logsDir, domain),
-      ).create(recursive: true);
+      await Directory(p.join(AppConfig.logsDir, domain))
+          .create(recursive: true);
     }
   }
 

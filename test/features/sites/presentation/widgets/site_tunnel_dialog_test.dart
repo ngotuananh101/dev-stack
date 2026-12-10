@@ -329,8 +329,7 @@ void main() {
 /// the three action overrides forward to, so a test can assert on the manager's
 /// own state after driving the dialog.
 class TunnelSessionsNotifierMock extends TunnelSessionsNotifier {
-  TunnelSessionsNotifierMock(this._initial, {TunnelManagerService? manager})
-    : _manager = manager;
+  TunnelSessionsNotifierMock(this._initial, {this._manager});
 
   final Map<int, TunnelSession> _initial;
   final TunnelManagerService? _manager;

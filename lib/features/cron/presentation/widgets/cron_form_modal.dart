@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:isolate';
 
-import 'package:file_picker/file_picker.dart';
+import 'package:dev_stack/core/services/directory_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -133,7 +133,7 @@ class _CronFormModalState extends ConsumerState<CronFormModal> {
   }
 
   Future<void> _pickDirectory() async {
-    final path = await FilePicker.getDirectoryPath();
+    final path = await pickLocalDirectory();
     if (path != null) setState(() => _workingDir.text = path);
   }
 
@@ -223,8 +223,7 @@ class _CronFormModalState extends ConsumerState<CronFormModal> {
               title: isEditing
                   ? 'Edit Job: ${widget.initialJob!.name}'
                   : 'New Cron Job',
-              subtitle:
-                  'Runs only while DevStack is open — missed runs are not back-filled',
+              subtitle: 'Runs only while DevStack is open — missed runs are not back-filled',
               onClose: () => Navigator.of(context).pop(),
             ),
             Flexible(

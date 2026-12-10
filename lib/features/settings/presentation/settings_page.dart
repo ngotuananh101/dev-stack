@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:file_picker/file_picker.dart';
+
+import 'package:dev_stack/core/services/directory_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+
 import '../../../core/config/app_config.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_size.dart';
@@ -13,6 +15,7 @@ import '../../sites/data/sites_provider.dart';
 import '../../../core/services/ssl_service.dart';
 import '../data/settings_provider.dart';
 import 'widgets/system_info_modal.dart';
+
 import 'package:dev_stack/shared/widgets/app_button.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
@@ -59,8 +62,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   children: [
                     _buildPathSetting(
                       title: 'Base Directory',
-                      subtitle:
-                          'Root directory for all Ponta data, apps, logs, and configs',
+                      subtitle: 'Root directory for all Ponta data, apps, logs, and configs',
                       value: settings.baseDir,
                       onBrowse: () => _browseBaseDir(context),
                     ),
@@ -251,7 +253,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   Future<void> _browseBaseDir(BuildContext context) async {
-    final result = await FilePicker.getDirectoryPath(
+    final result = await pickLocalDirectory(
       dialogTitle: 'Select Base Directory',
       initialDirectory: AppConfig.baseDir,
     );
@@ -399,8 +401,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           AppDialogs.showError(
             context,
             title: 'Migration failed',
-            message:
-                'The data could not be migrated. Base directory was NOT changed.',
+            message: 'The data could not be migrated. Base directory was NOT changed.',
           );
           setState(() => _isMigrating = false);
           return;
@@ -1019,8 +1020,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     AppDialogs.showConfirm(
       context: context,
       title: 'Uninstall Root Certificate?',
-      text:
-          'Warning: Uninstalling the root certificate will cause SSL errors for all local .test sites. Use this only if you know what you are doing.',
+      text: 'Warning: Uninstalling the root certificate will cause SSL errors for all local .test sites. Use this only if you know what you are doing.',
       confirmBtnText: 'UNINSTALL ANYWAY',
       onConfirm: () => _handleSslAction(
         'Uninstall',

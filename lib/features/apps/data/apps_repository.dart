@@ -1,12 +1,15 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:isar_plus/isar_plus.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:dio/dio.dart';
+
 import '../domain/app_model.dart';
 import '../domain/installed_app.dart';
+
 import 'package:dev_stack/core/services/log_service.dart';
 
 class AppsRepository {
@@ -19,10 +22,9 @@ class AppsRepository {
 
   AppsRepository.withDependencies(
     Isar? isar, {
-    Dio? dio,
+    this._dio,
     Future<Directory> Function()? supportDirectory,
   }) : _isar = isar,
-       _dio = dio,
        _supportDirectory = supportDirectory ?? getApplicationSupportDirectory;
 
   Isar get isar {

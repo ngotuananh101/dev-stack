@@ -1,16 +1,20 @@
 import 'dart:io';
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../../../core/services/background_process.dart';
+
 import 'package:path/path.dart' as p;
 import 'package:isar_plus/isar_plus.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'package:launch_at_startup/launch_at_startup.dart';
+
 import '../../../core/database/isar_provider.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/security/app_http_overrides.dart';
 import '../../apps/domain/installed_app.dart';
 import '../../sites/domain/site_model.dart';
 import '../domain/app_settings.dart';
+
 import 'package:dev_stack/core/services/log_service.dart';
 
 part 'settings_provider.g.dart';
@@ -481,17 +485,6 @@ class Settings extends _$Settings {
     if (minimizeToTray != null) currentSettings.minimizeToTray = minimizeToTray;
     if (autoStartWithWindows != null) {
       currentSettings.autoStartWithWindows = autoStartWithWindows;
-      try {
-        if (autoStartWithWindows) {
-          await launchAtStartup.enable();
-        } else {
-          if (await launchAtStartup.isEnabled()) {
-            await launchAtStartup.disable();
-          }
-        }
-      } catch (e) {
-        AppLogger.error('Failed to toggle auto-start: $e');
-      }
     }
     if (isSslInstalled != null) currentSettings.isSslInstalled = isSslInstalled;
     if (allowLanAccess != null) {

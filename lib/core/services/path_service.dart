@@ -1,7 +1,9 @@
 import 'dart:io';
+
 import 'package:path/path.dart' as p;
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+
 import 'background_process.dart';
 import 'log_service.dart';
 import '../../features/apps/domain/app_model.dart';
@@ -29,15 +31,9 @@ class PathService {
 
   PathService(
     this._logger, {
-    Future<ProcessResult> Function(
-      String executable,
-      List<String> arguments, {
-      Map<String, String>? environment,
-    })?
-    runProcess,
+    this._runProcess,
     bool Function()? platformIsWindows,
-  }) : _runProcess = runProcess,
-       _isWindows = platformIsWindows ?? (() => Platform.isWindows);
+  }) : _isWindows = platformIsWindows ?? (() => Platform.isWindows);
 
   Future<ProcessResult> _run(
     String executable,
@@ -197,9 +193,7 @@ class PathService {
     // (tests, cross-platform config editing), so join with the matching style.
     final context = windows ? p.windows : p.posix;
     // Flutter's Windows launcher is a batch file; Go and the JDK ship .exe.
-    final suffix = !windows
-        ? ''
-        : (id == 'flutter' ? '.bat' : '.exe');
+    final suffix = !windows ? '' : (id == 'flutter' ? '.bat' : '.exe');
     return context.join(binDir, '$shimName$suffix');
   }
 
