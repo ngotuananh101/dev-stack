@@ -1,4 +1,5 @@
 import 'package:dev_stack/core/services/window_api.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -97,6 +98,46 @@ void main() {
     whenCurrentWindow((_) {});
 
     expect(currentWindow(), same(window));
+  });
+
+  test(
+    'adopts the hidden runner window without waiting for it to show',
+    () async {
+      Window? activeWindow;
+      previousResolver = debugSetCurrentWindowResolver(() => activeWindow);
+      const channel = MethodChannel('dev_stack/runner_window');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final menuHostWindow = Window.borrowed(1);
+      final seen = <Window>[];
+      whenCurrentWindow(seen.add);
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => call.method == 'getHandle' ? 0x123456789 : null,
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      await adoptWindowsRunnerWindow(
+        wrapHandle: (handle) => handle.address == 0x123456789 ? window : null,
+      );
+
+      expect(seen, [same(window)]);
+      activeWindow = menuHostWindow;
+      expect(currentWindow(), same(window));
+    },
+  );
+
+  test('falls back to window discovery without a runner channel', () async {
+    previousResolver = debugSetCurrentWindowResolver(() => null);
+    final seen = <Window>[];
+    whenCurrentWindow(seen.add);
+
+    await adoptWindowsRunnerWindow(
+      wrapHandle: (_) => throw StateError('No runner handle was returned'),
+    );
+
+    expect(seen, isEmpty);
+    expect(currentWindow(), isNull);
   });
 
   test('a wait left by one test does not leak into the next', () {

@@ -70,6 +70,11 @@ void main() async {
   final appVersion = packageInfo.version;
   final title = 'Ponta DevStack v$appVersion';
 
+  if (Platform.isWindows) {
+    // A launch to the tray never activates the HWND, so get it from the runner.
+    await adoptWindowsRunnerWindow();
+  }
+
   // The runners own the window's geometry, style, and visibility: both
   // create it at its final size, centered and frameless, and show it only
   // once the first frame is rendered (Linux: `linux/runner/my_application.cc`,

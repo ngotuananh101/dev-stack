@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'dart:async';
-import 'package:flutter/scheduler.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 // window_manager 0.6 re-exports nativeapi's windowing API; the tray and window
 // types here all come from nativeapi, so this file names its source directly
@@ -27,9 +26,6 @@ part 'window_service.g.dart';
 @Riverpod(keepAlive: true)
 class WindowService extends _$WindowService {
   Timer? _updateTimer;
-  Timer? _deferredFrameTimer;
-  Timer? _nudgeRestoreTimer;
-  Size? _nudgeOriginalSize;
   TrayIcon? _trayIcon;
   Image? _trayIconImage;
   ListenerId? _trayListenerId;
@@ -47,18 +43,14 @@ class WindowService extends _$WindowService {
     // is deferred until this callback finishes, so a cancelled request keeps the
     // window open and an accepted one closes it.
     //
-    // `whenCurrentWindow` is what makes this reliable on Windows, where the
-    // window is not discoverable until the runner shows it on the first frame.
+    // The Windows runner provides its window even when it starts hidden.
+    // Elsewhere, wait for nativeapi to discover the window if needed.
     whenCurrentWindow((window) {
       _windowListenerId = window.addListener(_onWindowEvent);
     });
 
     ref.onDispose(() {
       _updateTimer?.cancel();
-      _deferredFrameTimer?.cancel();
-      _deferredFrameTimer = null;
-      _nudgeRestoreTimer?.cancel();
-      _nudgeRestoreTimer = null;
 
       final windowListenerId = _windowListenerId;
       if (windowListenerId != null) {
@@ -244,81 +236,6 @@ class WindowService extends _$WindowService {
     if (window.isMinimized) window.restore();
     window.show();
     window.focus();
-    // A hidden window's surface is gone on Wayland: showing it without
-    // asking for a new frame leaves the runner's #020617 background
-    // showing through the transparent view until something else (e.g.
-    // a resize) forces a frame. Requesting one here covers every
-    // Dart-initiated show (tray click, tray menu, restore after a
-    // --minimized launch).
-    SchedulerBinding.instance.scheduleFrame();
-    AppLogger.info('Tray restore: window shown, immediate frame requested');
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      AppLogger.info('Tray restore: frame ran after show');
-    });
-    // The immediate request alone proved not enough (26c3ed0): the frame
-    // can fire before the Wayland surface is configured and get dropped,
-    // with nothing scheduling another. One deferred request, 250ms later,
-    // lands after the surface exists.
-    _deferredFrameTimer?.cancel();
-    _deferredFrameTimer = Timer(const Duration(milliseconds: 250), () {
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        AppLogger.info('Tray restore: deferred frame ran after show');
-      });
-      SchedulerBinding.instance.scheduleForcedFrame();
-      AppLogger.info('Tray restore: deferred forced frame requested after 250ms');
-      // Root cause is the Wayland subsurface, not frame scheduling
-      // (flutter#196862): the surface is gone after a hide, and the
-      // map handler can run before GTK creates the replacement, so the
-      // subsurface is never recreated - and with the size unchanged no
-      // later size-allocate retries it. A real 1px size change forces
-      // the size-allocate that recreates the subsurface; the restore
-      // 50ms later puts the window back at its exact size. Height,
-      // not width: the sidebar auto-collapses below 960px width.
-      if (_nudgeRestoreTimer != null) {
-        // A previous nudge has not been restored yet (two restores
-        // overlapping): undo it first so the size cannot drift.
-        _nudgeRestoreTimer?.cancel();
-        _nudgeRestoreTimer = null;
-        final previousSize = _nudgeOriginalSize;
-        _nudgeOriginalSize = null;
-        if (previousSize != null) window.setSize(previousSize, false);
-      }
-      if (window.isMaximized) {
-        AppLogger.info('Tray restore: size nudge skipped (maximized)');
-        return;
-      }
-      if (window.isFullScreen) {
-        AppLogger.info('Tray restore: size nudge skipped (fullscreen)');
-        return;
-      }
-      final currentSize = window.size;
-      if (currentSize.width <= 0 || currentSize.height <= 0) {
-        AppLogger.info('Tray restore: size nudge skipped (size 0x0)');
-        return;
-      }
-      _nudgeOriginalSize = currentSize;
-      window.setSize(
-        Size(width: currentSize.width, height: currentSize.height + 1),
-        false,
-      );
-      AppLogger.info(
-        'Tray restore: size nudge requested ('
-        '${currentSize.width.toInt()}x${currentSize.height.toInt()} -> '
-        '${currentSize.width.toInt()}x${currentSize.height.toInt() + 1})',
-      );
-      _nudgeRestoreTimer = Timer(const Duration(milliseconds: 50), () {
-        _nudgeRestoreTimer = null;
-        final originalSize = _nudgeOriginalSize;
-        _nudgeOriginalSize = null;
-        if (originalSize != null) {
-          window.setSize(originalSize, false);
-          AppLogger.info(
-            'Tray restore: size nudge restored ('
-            '${originalSize.width.toInt()}x${originalSize.height.toInt()})',
-          );
-        }
-      });
-    });
   }
 
   /// Closes the window for good, past the tray preference.

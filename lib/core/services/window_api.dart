@@ -1,7 +1,27 @@
 import 'dart:async';
+import 'dart:ffi';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
+
+/// Adopts the Windows runner's own top-level window, even when it starts hidden.
+Future<void> adoptWindowsRunnerWindow({
+  Window? Function(Pointer<Void>) wrapHandle = Window.createWithNativeWindow,
+}) async {
+  try {
+    const channel = MethodChannel('dev_stack/runner_window');
+    final handle = await channel.invokeMethod<int>('getHandle');
+    if (handle != null && handle != 0) {
+      final window = wrapHandle(Pointer<Void>.fromAddress(handle));
+      if (window != null) _adopt(window);
+    }
+  } on MissingPluginException {
+    // Without the runner (for example in tests), use regular window discovery.
+  } on ArgumentError {
+    // The native library is unavailable; leave window discovery as the fallback.
+  }
+}
 
 /// Resolves the window this app owns, or null when there is none to have yet.
 ///
@@ -12,9 +32,8 @@ import 'package:window_manager/window_manager.dart';
 /// take outside a real app, which is what the 0.5.x channel did by answering
 /// nothing.
 ///
-/// The first window ever found is remembered and is what this returns from then
-/// on, because the lookup itself only answers for *the active window*, not for
-/// "this app's window". On Windows `WindowManager.getCurrent()` is
+/// The window supplied by the runner or first discovered is remembered. This
+/// matters because on Windows `WindowManager.getCurrent()` is
 /// `GetActiveWindow()`, which stops answering this app as soon as it hides to
 /// the tray — and, worse, starts answering some other window as soon as one
 /// becomes active. A native context menu is exactly that case: `Menu::Open()`
@@ -41,13 +60,9 @@ final List<void Function(Window window)> _waitingForWindow =
 /// Runs [callback] against this app's window — now if it is already known, as
 /// soon as nativeapi reports it otherwise.
 ///
-/// This is what makes the window handling work on Windows, where the window is
-/// not discoverable from Dart at all: `WindowManager.getCurrent()` there is
-/// `GetActiveWindow()`, which answers for the calling thread's message queue,
-/// and the UI isolate has no window in its queue. The runner also creates its
-/// window hidden and only shows it on the first Flutter frame, which is the
-/// moment nativeapi turns into `WindowCreatedEvent`. The callback runs at most
-/// once.
+/// When the runner has not supplied a window and the lookup finds nothing,
+/// nativeapi's `WindowCreatedEvent` can resolve the window when it first shows.
+/// Each callback runs at most once.
 ///
 /// Whatever this resolves is adopted, so every later caller sees that same
 /// window even after the lookup stops answering for it.

@@ -1,5 +1,9 @@
 #include "flutter_window.h"
 
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
+
+#include <cstdint>
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
@@ -26,6 +30,19 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+
+  // Dart needs this HWND even when --minimized prevents it from becoming active.
+  flutter::MethodChannel<flutter::EncodableValue> window_channel(
+      flutter_controller_->engine()->messenger(), "dev_stack/runner_window",
+      &flutter::StandardMethodCodec::GetInstance());
+  window_channel.SetMethodCallHandler([this](const auto& call, auto result) {
+    if (call.method_name() == "getHandle") {
+      result->Success(flutter::EncodableValue(static_cast<int64_t>(
+          reinterpret_cast<intptr_t>(GetHandle()))));
+    } else {
+      result->NotImplemented();
+    }
+  });
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     if (show_on_first_frame_) {
