@@ -5,14 +5,14 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import '../../../core/services/background_process.dart';
 
 import 'package:path/path.dart' as p;
-import 'package:isar_plus/isar_plus.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
-import '../../../core/database/isar_provider.dart';
+import '../../../core/database/app_database_provider.dart';
+import 'sqlite_settings_store.dart';
+import '../../apps/data/sqlite_installed_apps_store.dart';
+import '../../sites/data/sqlite_sites_store.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/security/app_http_overrides.dart';
-import '../../apps/domain/installed_app.dart';
-import '../../sites/domain/site_model.dart';
 import '../domain/app_settings.dart';
 
 import 'package:dev_stack/core/services/log_service.dart';
@@ -53,69 +53,13 @@ class Settings extends _$Settings {
   }
 
   @override
-  Future<AppSettings> build() async {
-    final isar = await ref.watch(isarProvider.future);
-
-    try {
-      final settings = isar.appSettings.where().findFirst();
-
-      if (settings == null) {
-        // Initialize default settings with platform-aware base directory
-        final defaultSettings = AppSettings()
-          ..baseDir = AppConfig.defaultBaseDir;
-        isar.write((_) {
-          isar.appSettings.put(defaultSettings);
-        });
-        AppHttpOverrides.setAllowInsecureSsl(false);
-        return defaultSettings;
-      }
-
-      AppHttpOverrides.setAllowInsecureSsl(settings.allowInsecureSsl);
-      return settings;
-    } catch (e) {
-      AppLogger.error('Error reading AppSettings, resetting to default: $e');
-      // If reading fails (e.g. RangeError due to schema mismatch), clear and reset
-      isar.write((_) {
-        isar.appSettings.clear();
-        final defaultSettings = AppSettings()
-          ..baseDir = AppConfig.defaultBaseDir;
-        isar.appSettings.put(defaultSettings);
-        return defaultSettings;
-      });
-      AppHttpOverrides.setAllowInsecureSsl(false);
-      return AppSettings()..baseDir = AppConfig.defaultBaseDir;
-    }
-  }
-
-  /// Riverpod 3 compares the previous and new state with `==` and drops the
-  /// update when they are equal (a breaking change from Riverpod 2, whose
-  /// async notifiers always notified). [updateField] mutates the Isar-managed
-  /// [AppSettings] instance in place and re-emits that very same object, so
-  /// `previous == next` holds by identity and every toggle would be silently
-  /// discarded — the settings screen only caught up once it was remounted.
-  /// [AppSettings] is a mutable Isar entity without value equality, so
-  /// restoring the always-notify behaviour is the correct fix here rather than
-  /// relying on the default comparison.
-  @override
-  bool updateShouldNotify(
-    AsyncValue<AppSettings> previous,
-    AsyncValue<AppSettings> next,
-  ) {
-    return true;
-  }
-
-  Future<void> updateSettings(AppSettings newSettings) async {
-    final isar = await ref.read(isarProvider.future);
-    isar.write((_) {
-      isar.appSettings.put(newSettings);
-    });
-    state = AsyncData(newSettings);
-  }
+  Future<AppSettings> build() async =>
+      SqliteSettingsStore(ref.watch(appDatabaseProvider)).read();
 
   /// Migrate all data from oldDir to newDir:
   /// 1. Copy all files recursively
   /// 2. Rewrite paths inside config files (.conf, .cfg, .ini, .bat, etc.)
-  /// 3. Update absolute paths stored in Isar DB (InstalledApp, SiteModel)
+  /// 3. Update absolute paths stored in SQLite (InstalledApp, SiteModel)
   /// 4. Update Windows User PATH environment variable
   Future<bool> migrateBaseDir(String oldDir, String newDir) async {
     try {
@@ -139,9 +83,9 @@ class Settings extends _$Settings {
       AppLogger.info('Migration Step 2/4: Rewriting config file paths...');
       await _rewriteConfigPaths(target, oldDir, newDir);
 
-      // Step 3: Update paths in Isar database
+      // Step 3: Update paths in SQLite
       AppLogger.info('Migration Step 3/4: Updating database records...');
-      await _rewriteDbPaths(oldDir, newDir);
+      _rewriteDbPaths(oldDir, newDir);
 
       // Step 4: Update Windows User PATH
       AppLogger.info('Migration Step 4/4: Updating Windows PATH...');
@@ -321,69 +265,14 @@ class Settings extends _$Settings {
     }
   }
 
-  /// Update all absolute paths stored in the Isar database.
-  /// Covers InstalledApp (location, execFilePath, cliFilePath) and
-  /// SiteModel (rootDir) records.
-  Future<void> _rewriteDbPaths(String oldDir, String newDir) async {
-    final isar = await ref.read(isarProvider.future);
-
-    // Update InstalledApp records
-    final apps = isar.installedApps.where().findAll();
-    if (apps.isNotEmpty) {
-      isar.write((_) {
-        for (final app in apps) {
-          bool modified = false;
-
-          final newLocation = replacePathPrefix(app.location, oldDir, newDir);
-          if (newLocation != app.location) {
-            app.location = newLocation;
-            modified = true;
-          }
-          if (app.execFilePath != null) {
-            final rewritten = replacePathPrefix(
-              app.execFilePath!,
-              oldDir,
-              newDir,
-            );
-            if (rewritten != app.execFilePath) {
-              app.execFilePath = rewritten;
-              modified = true;
-            }
-          }
-          if (app.cliFilePath != null) {
-            final rewritten = replacePathPrefix(
-              app.cliFilePath!,
-              oldDir,
-              newDir,
-            );
-            if (rewritten != app.cliFilePath) {
-              app.cliFilePath = rewritten;
-              modified = true;
-            }
-          }
-
-          if (modified) {
-            isar.installedApps.put(app);
-            AppLogger.info('Updated DB paths for app: ${app.appId}');
-          }
-        }
-      });
-    }
-
-    // Update SiteModel records
-    final sites = isar.siteModels.where().findAll();
-    if (sites.isNotEmpty) {
-      isar.write((_) {
-        for (final site in sites) {
-          final newRoot = replacePathPrefix(site.rootDir, oldDir, newDir);
-          if (newRoot != site.rootDir) {
-            site.rootDir = newRoot;
-            isar.siteModels.put(site);
-            AppLogger.info('Updated DB paths for site: ${site.domain}');
-          }
-        }
-      });
-    }
+  /// Rewrite both sets of metadata paths in one transaction.
+  void _rewriteDbPaths(String oldDir, String newDir) {
+    final db = ref.read(appDatabaseProvider);
+    String rewrite(String value) => replacePathPrefix(value, oldDir, newDir);
+    db.write(() {
+      SqliteInstalledAppsStore(db).rewritePaths(rewrite);
+      SqliteSitesStore(db).rewritePaths(rewrite);
+    });
   }
 
   /// Update Windows User PATH environment variable:
@@ -468,33 +357,34 @@ class Settings extends _$Settings {
     bool? allowLanAccess,
     bool? allowInsecureSsl,
   }) async {
-    final currentSettings = state.value;
-    if (currentSettings == null) return;
-
-    // Work on Isar-managed object directly (Isar requires the same instance)
-    // but validate inputs first
     if (baseDir != null && baseDir.isEmpty) return;
-
-    if (baseDir != null) {
-      currentSettings.baseDir = baseDir;
-      AppConfig.initialize(baseDir: baseDir);
-      await updateBaseDirEnvVar(baseDir);
-    }
-    if (siteTemplate != null) currentSettings.siteTemplate = siteTemplate;
-    if (autoCreateSite != null) currentSettings.autoCreateSite = autoCreateSite;
-    if (minimizeToTray != null) currentSettings.minimizeToTray = minimizeToTray;
-    if (autoStartWithWindows != null) {
-      currentSettings.autoStartWithWindows = autoStartWithWindows;
-    }
-    if (isSslInstalled != null) currentSettings.isSslInstalled = isSslInstalled;
-    if (allowLanAccess != null) {
-      currentSettings.allowLanAccess = allowLanAccess;
-    }
-    if (allowInsecureSsl != null) {
-      currentSettings.allowInsecureSsl = allowInsecureSsl;
-      AppHttpOverrides.setAllowInsecureSsl(allowInsecureSsl);
-    }
-
-    await updateSettings(currentSettings);
+    final store = SqliteSettingsStore(ref.read(appDatabaseProvider));
+    final updated = store.patch((currentSettings) {
+      if (baseDir != null) currentSettings.baseDir = baseDir;
+      if (siteTemplate != null) currentSettings.siteTemplate = siteTemplate;
+      if (autoCreateSite != null) {
+        currentSettings.autoCreateSite = autoCreateSite;
+      }
+      if (minimizeToTray != null) {
+        currentSettings.minimizeToTray = minimizeToTray;
+      }
+      if (autoStartWithWindows != null) {
+        currentSettings.autoStartWithWindows = autoStartWithWindows;
+      }
+      if (isSslInstalled != null) {
+        currentSettings.isSslInstalled = isSslInstalled;
+      }
+      if (allowLanAccess != null) {
+        currentSettings.allowLanAccess = allowLanAccess;
+      }
+      if (allowInsecureSsl != null) {
+        currentSettings.allowInsecureSsl = allowInsecureSsl;
+      }
+      return currentSettings;
+    });
+    AppHttpOverrides.setAllowInsecureSsl(updated.allowInsecureSsl);
+    if (baseDir != null) AppConfig.initialize(baseDir: baseDir);
+    state = AsyncData(updated);
+    if (baseDir != null) await updateBaseDirEnvVar(baseDir);
   }
 }

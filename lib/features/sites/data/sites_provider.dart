@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:io';
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import '../../../core/database/isar_provider.dart';
+
+import '../../../core/database/app_database_provider.dart';
+import 'sqlite_sites_store.dart';
 import '../domain/site_model.dart';
 import '../domain/batch_models.dart';
-import 'package:isar_plus/isar_plus.dart';
 import '../../apps/data/apps_provider.dart';
 import '../../apps/data/app_installer_service.dart';
 import '../../../core/services/ssl_service.dart';
@@ -211,8 +213,8 @@ class Sites extends _$Sites {
 
   @override
   Future<List<SiteModel>> build() async {
-    final isar = await ref.watch(isarProvider.future);
-    final sites = isar.siteModels.where().sortByCreatedAtDesc().findAll();
+    final store = SqliteSitesStore(ref.watch(appDatabaseProvider));
+    final sites = store.list();
 
     // CLI auto-start does not belong here: this provider is autoDispose and
     // only builds when the Sites UI opens, so starting from `build()` left the
@@ -261,7 +263,7 @@ class Sites extends _$Sites {
       validateCliPort(port);
     }
 
-    final isar = await ref.read(isarProvider.future);
+    final store = SqliteSitesStore(ref.read(appDatabaseProvider));
 
     String? phpVersion;
     int? phpPort;
@@ -271,27 +273,21 @@ class Sites extends _$Sites {
       phpPort = _safePhpPort(phpAppId);
     }
 
-    final site = SiteModel(
-      // isar_plus has no `Isar.autoIncrement` sentinel — id 0 is a real
-      // primary key, so a new site must claim a fresh id or it would
-      // overwrite whichever site already owns id 0.
-      id: isar.siteModels.autoIncrement(),
-      domain: domain,
-      rootDir: rootDir,
-      siteType: siteType,
-      phpVersion: phpVersion,
-      phpPort: phpPort,
-      proxyTarget: proxyTarget,
-      command: command,
-      port: port,
-      autoStart: autoStart,
-      useSsl: useSsl,
-      createdAt: DateTime.now(),
+    final site = store.insert(
+      SiteModel(
+        domain: domain,
+        rootDir: rootDir,
+        siteType: siteType,
+        phpVersion: phpVersion,
+        phpPort: phpPort,
+        proxyTarget: proxyTarget,
+        command: command,
+        port: port,
+        autoStart: autoStart,
+        useSsl: useSsl,
+        createdAt: DateTime.now(),
+      ),
     );
-
-    isar.write((_) {
-      isar.siteModels.put(site);
-    });
 
     try {
       if (useSsl) {
@@ -305,7 +301,7 @@ class Sites extends _$Sites {
       // failed — rolling back the row keeps the DB in sync with the
       // filesystem so the user can retry cleanly instead of being left with
       // an orphaned record that has no vhost file.
-      isar.write((_) => isar.siteModels.delete(site.id));
+      store.deleteAll([site.id]);
       rethrow;
     }
 
@@ -352,16 +348,14 @@ class Sites extends _$Sites {
   /// key file is missing after mkcert returns. Disables SSL on the site (and
   /// persists that) if generation still fails.
   Future<void> _generateSslWithRetry(SiteModel site) async {
-    final isar = await ref.read(isarProvider.future);
+    final store = SqliteSitesStore(ref.read(appDatabaseProvider));
     if (await _ensureSslCert(site)) return;
 
     ref
         .read(logServiceProvider)
         .error('Failed to generate SSL for ${site.domain}, disabling SSL');
     site.useSsl = false;
-    isar.write((_) {
-      isar.siteModels.put(site);
-    });
+    store.update(site);
   }
 
   /// Creates many sites efficiently: persists all new sites in one transaction,
@@ -373,15 +367,13 @@ class Sites extends _$Sites {
     void Function(BatchProgress)? onProgress,
     CancelToken? cancel,
   }) async {
-    final isar = await ref.read(isarProvider.future);
+    final store = SqliteSitesStore(ref.read(appDatabaseProvider));
     final logger = ref.read(logServiceProvider);
 
     // Determine which specs are new (skip duplicates by domain).
-    final existingDomains = (isar.siteModels.where().findAll())
-        .map((s) => s.domain)
-        .toSet();
+    final existingDomains = (store.list()).map((s) => s.domain).toSet();
     final seen = <String>{};
-    final toCreate = <SiteModel>[];
+    var toCreate = <SiteModel>[];
     var skipped = 0;
 
     for (final spec in specs) {
@@ -420,9 +412,6 @@ class Sites extends _$Sites {
 
       toCreate.add(
         SiteModel(
-          // Reserve a distinct id per site up front; `putAll` below must not
-          // collapse every new row onto the same default id 0.
-          id: isar.siteModels.autoIncrement(),
           domain: spec.domain,
           rootDir: spec.rootDir,
           siteType: spec.siteType,
@@ -436,9 +425,7 @@ class Sites extends _$Sites {
 
     // Persist all new sites in one transaction.
     if (toCreate.isNotEmpty) {
-      isar.write((_) {
-        isar.siteModels.putAll(toCreate);
-      });
+      toCreate = store.insertAll(toCreate);
     }
 
     // Fan out SSL + vhost generation (bounded).
@@ -485,7 +472,7 @@ class Sites extends _$Sites {
     }
     if (unstarted.isNotEmpty) {
       final ids = unstarted.map((s) => s.id).toList();
-      isar.write((_) => isar.siteModels.deleteAll(ids));
+      store.deleteAll(ids);
       logger.warning(
         'Batch create cancelled: rolled back ${ids.length} site(s) whose '
         'configuration was never generated',
@@ -523,8 +510,8 @@ class Sites extends _$Sites {
     bool autoStart = false,
     required bool useSsl,
   }) async {
-    final isar = await ref.read(isarProvider.future);
-    final oldSite = isar.siteModels.get(id);
+    final store = SqliteSitesStore(ref.read(appDatabaseProvider));
+    final oldSite = store.get(id);
     if (oldSite == null) return;
 
     if (siteType == 'proxy') {
@@ -588,9 +575,7 @@ class Sites extends _$Sites {
       }
     }
 
-    isar.write((_) {
-      isar.siteModels.put(updatedSite);
-    });
+    store.update(updatedSite);
 
     if (!useSsl && oldSite.useSsl && oldSite.domain == domain) {
       // SSL was toggled off and the domain didn't change (a domain change is
@@ -629,8 +614,8 @@ class Sites extends _$Sites {
   }
 
   Future<void> deleteSite(int id, {bool restartWebserver = true}) async {
-    final isar = await ref.read(isarProvider.future);
-    final site = isar.siteModels.get(id);
+    final store = SqliteSitesStore(ref.read(appDatabaseProvider));
+    final site = store.get(id);
 
     if (site != null) {
       // Stop the CLI process before tearing down files/DB so its open log file
@@ -645,9 +630,7 @@ class Sites extends _$Sites {
       // file is benign (cleared on a later regen or manually). The previous
       // order (files → DB) could leave the site fully in place — row +
       // routing hosts entry — when a file delete threw.
-      isar.write((_) {
-        isar.siteModels.delete(id);
-      });
+      store.deleteAll([id]);
 
       try {
         await _removeVhostFiles(site);
@@ -672,12 +655,12 @@ class Sites extends _$Sites {
     void Function(BatchProgress)? onProgress,
     CancelToken? cancel,
   }) async {
-    final isar = await ref.read(isarProvider.future);
+    final store = SqliteSitesStore(ref.read(appDatabaseProvider));
     final logger = ref.read(logServiceProvider);
 
     final sites = <SiteModel>[];
     for (final id in ids) {
-      final site = isar.siteModels.get(id);
+      final site = store.get(id);
       if (site != null) sites.add(site);
     }
 
@@ -714,9 +697,7 @@ class Sites extends _$Sites {
 
     // Delete DB rows for successfully removed sites in one transaction.
     if (removedIds.isNotEmpty) {
-      isar.write((_) {
-        isar.siteModels.deleteAll(removedIds);
-      });
+      store.deleteAll(removedIds);
     }
 
     onProgress?.call(
@@ -847,7 +828,7 @@ class Sites extends _$Sites {
   /// Shared finalization run once after site changes: rewrite the hosts file,
   /// refresh provider state from the DB, and restart webservers.
   Future<void> _finalize({bool restartWebserver = true}) async {
-    final isar = await ref.read(isarProvider.future);
+    final store = SqliteSitesStore(ref.read(appDatabaseProvider));
     final hostsOk = await _updateHostsFile();
     if (!hostsOk) {
       // Don't throw — batch paths must keep going so partial work still takes
@@ -861,17 +842,15 @@ class Sites extends _$Sites {
             'fixed. Re-run the operation as admin or approve the UAC prompt.',
           );
     }
-    state = AsyncValue.data(
-      isar.siteModels.where().sortByCreatedAtDesc().findAll(),
-    );
+    state = AsyncValue.data(store.list());
     if (restartWebserver) {
       await restartWebservers();
     }
   }
 
   Future<bool> _updateHostsFile() async {
-    final isar = await ref.read(isarProvider.future);
-    final allSites = isar.siteModels.where().findAll();
+    final store = SqliteSitesStore(ref.read(appDatabaseProvider));
+    final allSites = store.list();
 
     String hostsContent = await _hostsRepo.readHostsRaw();
     const startMarker = '# [PONTA-START]';
@@ -974,8 +953,7 @@ class Sites extends _$Sites {
         config += '        proxy_pass $safeTarget;\n';
         config += '        proxy_set_header Host \$host;\n';
         config += '        proxy_set_header X-Real-IP \$remote_addr;\n';
-        config +=
-            '        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;\n';
+        config += '        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;\n';
         config += '        proxy_set_header X-Forwarded-Proto \$scheme;\n';
         config += '    }\n';
       } else if (site.siteType == 'cli') {
@@ -987,8 +965,7 @@ class Sites extends _$Sites {
         config += '        proxy_set_header Connection "upgrade";\n';
         config += '        proxy_set_header Host \$host;\n';
         config += '        proxy_set_header X-Real-IP \$remote_addr;\n';
-        config +=
-            '        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;\n';
+        config += '        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;\n';
         config += '        proxy_set_header X-Forwarded-Proto \$scheme;\n';
         config += '        proxy_read_timeout 86400s;\n';
         config += '        proxy_send_timeout 86400s;\n';
@@ -1010,8 +987,7 @@ class Sites extends _$Sites {
           config += '        fastcgi_pass 127.0.0.1:${site.phpPort};\n';
           config += '        fastcgi_index index.php;\n';
           config += '        include fastcgi_params;\n';
-          config +=
-              '        fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;\n';
+          config += '        fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;\n';
           config += '        fastcgi_read_timeout 1800;\n';
           config += '    }\n';
         }
@@ -1160,9 +1136,9 @@ class Sites extends _$Sites {
   /// Rewrites every generated site vhost using the current settings and then
   /// restarts installed webservers once. Used when the LAN bind policy changes.
   Future<void> regenerateAllVhosts({bool restartWebserver = true}) async {
-    final isar = await ref.read(isarProvider.future);
+    final store = SqliteSitesStore(ref.read(appDatabaseProvider));
     final logger = ref.read(logServiceProvider);
-    final sites = isar.siteModels.where().findAll();
+    final sites = store.list();
 
     // One bad site (e.g. a stale proxy target that no longer passes
     // validateProxyTarget) must not abort regeneration for every other site.

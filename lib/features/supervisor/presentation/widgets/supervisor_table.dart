@@ -12,7 +12,7 @@ import '../../domain/supervisor_status.dart';
 
 /// Table of supervised programs. Purely presentational: status/pids come in as
 /// maps and every action is a callback, so the widget is testable without a
-/// manager or Isar.
+/// manager or database.
 class SupervisorTable extends StatelessWidget {
   final List<SupervisorProgram> programs;
   final Map<int, SupervisorStatus> statuses;
@@ -321,7 +321,12 @@ class SupervisorTable extends StatelessWidget {
         icon: LucideIcons.list,
         style: AppButtonStyle.secondary,
       ),
-      RowAction.icon('Edit', () => onEdit(program), icon: LucideIcons.edit, style: AppButtonStyle.secondary),
+      RowAction.icon(
+        'Edit',
+        () => onEdit(program),
+        icon: LucideIcons.edit,
+        style: AppButtonStyle.secondary,
+      ),
       RowAction.icon(
         'Delete',
         () => onDelete(program),

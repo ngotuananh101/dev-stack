@@ -1,10 +1,14 @@
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
-import 'package:isar_plus/isar_plus.dart' show Isar;
+
+import '../../../core/database/app_database_provider.dart';
+
 import 'package:path/path.dart' as p;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
+
 import '../domain/build_info.dart';
 import '../domain/system_info.dart';
 import 'linux_system_probe.dart';
@@ -95,6 +99,12 @@ class SystemInfoState extends _$SystemInfoState {
   }
 
   Future<SystemInfo> _fetchSystemInfo() async {
+    final version = ref
+        .read(appDatabaseProvider)
+        .select('SELECT sqlite_version()')
+        .single
+        .values
+        .single;
     final platformInfo = await collectPlatformInfo();
     final buildInfo = _buildInfo();
     final appVersion = await _appVersion();
@@ -107,7 +117,7 @@ class SystemInfoState extends _$SystemInfoState {
       appVersion: appVersion,
       frameworkVersion: buildInfo.frameworkLabel(platformInfo.operatingSystem),
       dartVersion: Platform.version.split(' ')[0],
-      databaseVersion: 'isar_plus ${Isar.version}',
+      databaseVersion: 'SQLite $version',
       engineVersion: buildInfo.engineLabel,
       appPath: resolveAppPath(),
       userDataPath: supportDir.path,

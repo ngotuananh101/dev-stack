@@ -152,6 +152,19 @@ void _adopt(Window window) {
   }
 }
 
+/// Brings this app's window on screen.
+///
+/// Used by screens that are shown before the normal app exists — a launch to
+/// the tray starts with the window hidden, so a startup failure has no tray to
+/// open it from and would otherwise leave its message invisible.
+void revealCurrentWindow() {
+  whenCurrentWindow((window) {
+    if (window.isMinimized) window.restore();
+    window.show();
+    window.focus();
+  });
+}
+
 /// The lookup [currentWindow] delegates to.
 ///
 /// `WindowManager.instance` is a const singleton backed by the native library,

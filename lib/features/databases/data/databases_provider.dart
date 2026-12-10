@@ -1,10 +1,12 @@
 import 'dart:io';
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:isar_plus/isar_plus.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:path/path.dart' as p;
+
 import '../../../core/config/app_config.dart';
-import '../../../core/database/isar_provider.dart';
+import '../../../core/database/app_database_provider.dart';
+import 'sqlite_database_records_store.dart';
 import '../../../core/security/local_secret_vault.dart';
 import '../../apps/data/apps_provider.dart';
 import '../../apps/domain/app_model.dart';
@@ -43,10 +45,7 @@ class Databases extends _$Databases {
 
   /// A detached copy of [record] with its password decrypted for display.
   ///
-  /// Isar hands back managed objects, and the UI edits the records it is given.
-  /// Decrypting in place would leave plaintext passwords on those objects, and
-  /// any later `put(record)` — renaming a user, editing a note — would write
-  /// them to disk unencrypted.
+  /// Keep the UI copy separate from the encrypted storage representation.
   static DatabaseRecord _forDisplay(
     DatabaseRecord record,
     LocalSecretVault? vault,
@@ -89,14 +88,11 @@ class Databases extends _$Databases {
   Future<void> fetchByEngine(String engineAppId) async {
     state = const AsyncValue.loading();
     try {
-      final isar = await ref.read(isarProvider.future);
-      final records = isar.databaseRecords
-          .where()
-          .engineAppIdEqualTo(engineAppId)
-          .findAll();
+      final store = SqliteDatabaseRecordsStore(ref.read(appDatabaseProvider));
+      final records = store.listByEngine(engineAppId);
 
       final vault = await LocalSecretVault.getInstance();
-      // Return copies: the Isar objects must keep the ciphertext so a later
+      // Return copies: stored records must keep the ciphertext so a later
       // write can never store the decrypted value.
       state = AsyncValue.data([
         for (final record in records) _forDisplay(record, vault),
@@ -123,35 +119,23 @@ class Databases extends _$Databases {
       actualNames = await _getPostgresNames(cliPath, app);
     }
 
-    final isar = await ref.read(isarProvider.future);
-    final existingRecords = isar.databaseRecords
-        .where()
-        .engineAppIdEqualTo(app.appId)
-        .findAll();
+    final store = SqliteDatabaseRecordsStore(ref.read(appDatabaseProvider));
+    final existingRecords = store.listByEngine(app.appId);
 
     final existingNames = existingRecords.map((e) => e.name).toSet();
 
-    isar.write((_) {
-      for (final name in actualNames) {
-        if (!existingNames.contains(name)) {
-          // Set default username based on engine
-          String defaultUser = 'root';
-          if (app.appId.contains('postgresql')) {
-            defaultUser = 'postgres';
-          }
-
-          final record = DatabaseRecord()
-            ..id = isar.databaseRecords.autoIncrement()
+    final defaultUser = app.appId.contains('postgresql') ? 'postgres' : 'root';
+    store.insertAll([
+      for (final name in actualNames)
+        if (existingNames.add(name))
+          DatabaseRecord()
             ..name = name
             ..username = defaultUser
             ..password = ''
             ..engineAppId = app.appId
             ..note = 'Synced from system'
-            ..createdAt = DateTime.now();
-          isar.databaseRecords.put(record);
-        }
-      }
-    });
+            ..createdAt = DateTime.now(),
+    ]);
 
     await fetchByEngine(app.appId);
   }
@@ -237,13 +221,12 @@ class Databases extends _$Databases {
       throw Exception('Engine ${app.appId} not supported for creation yet');
     }
 
-    // Save to Isar
-    final isar = await ref.read(isarProvider.future);
+    // Save to SQLite
+    final store = SqliteDatabaseRecordsStore(ref.read(appDatabaseProvider));
     final vault = await LocalSecretVault.getInstance();
     final encryptedPassword = vault.encrypt(password);
 
     final record = DatabaseRecord()
-      ..id = isar.databaseRecords.autoIncrement()
       ..name = name
       ..username = user
       ..password = encryptedPassword
@@ -251,7 +234,7 @@ class Databases extends _$Databases {
       ..note = note
       ..createdAt = DateTime.now();
 
-    isar.write((_) => isar.databaseRecords.put(record));
+    store.insert(record);
     await fetchByEngine(app.appId);
   }
 
@@ -270,11 +253,11 @@ class Databases extends _$Databases {
     validateIdentifier(newUser, field: 'Username');
     final safeNewPassword = escapeSqlPassword(newPassword);
     final isPostgres = app.appId.contains('postgresql');
-    final isar = await ref.read(isarProvider.future);
+    final store = SqliteDatabaseRecordsStore(ref.read(appDatabaseProvider));
 
     // If the username actually changed, rename the server-side user BEFORE
     // touching the password. Otherwise the server keeps the old user (with its
-    // old password) while Isar stores the new name — a desync that leaves an
+    // old password) while SQLite stores the new name — a desync that leaves an
     // orphaned account and writes the new password to the wrong user.
     final renameSql = renameUserSql(
       oldUser: record.username,
@@ -298,14 +281,14 @@ class Databases extends _$Databases {
           throw Exception('Rename user error: ${res.stderr}');
         }
       }
-      // The rename committed server-side. Persist the new username to Isar
+      // The rename committed server-side. Persist the new username to SQLite
       // immediately so that, if the password step below fails, the record
       // still matches what the server actually has (renamed user + old
       // password). A rename preserves the password, so the existing stored
       // password stays correct.
       record.username = newUser;
       final vault = await LocalSecretVault.getInstance();
-      isar.write((_) => isar.databaseRecords.put(_forStorage(record, vault)));
+      store.update(_forStorage(record, vault));
     }
 
     // Update user password if changed and engine supports it
@@ -316,7 +299,7 @@ class Databases extends _$Databases {
         final res = await Process.run(cliPath, ['-u', 'root', '-e', sql]);
         if (res.exitCode != 0) {
           // Password not changed on the server — do NOT persist newPassword
-          // to Isar; the record keeps the old (still-valid) password.
+          // to SQLite; the record keeps the old (still-valid) password.
           throw Exception('Update password error: ${res.stderr}');
         }
       }
@@ -335,7 +318,7 @@ class Databases extends _$Databases {
       }
     }
 
-    // Update Isar record — only fields whose server-side change succeeded.
+    // Update SQLite record — only fields whose server-side change succeeded.
     // Password is persisted only if the ALTER above ran and succeeded.
     final vault = await LocalSecretVault.getInstance();
     if (newPassword.isNotEmpty) {
@@ -344,7 +327,7 @@ class Databases extends _$Databases {
     record.note = newNote;
     // `record` came from the UI with a decrypted password, so store a copy
     // with the ciphertext: a note-only edit must not write the plaintext back.
-    isar.write((_) => isar.databaseRecords.put(_forStorage(record, vault)));
+    store.update(_forStorage(record, vault));
     await fetchByEngine(app.appId);
   }
 
@@ -425,9 +408,9 @@ class Databases extends _$Databases {
       }
     }
 
-    // 2. Remove from Isar
-    final isar = await ref.read(isarProvider.future);
-    isar.write((_) => isar.databaseRecords.delete(record.id));
+    // 2. Remove from SQLite
+    final store = SqliteDatabaseRecordsStore(ref.read(appDatabaseProvider));
+    store.delete(record.id);
     await fetchByEngine(app.appId);
   }
 
@@ -681,7 +664,7 @@ class Databases extends _$Databases {
 
   /// Returns true when a DROP/FLUSH CLI result indicates the server-side
   /// operation did not succeed. Used by [deleteDatabase] to decide whether to
-  /// remove the Isar record: we only drop the record when the server actually
+  /// remove the SQLite record: we only drop the record when the server actually
   /// dropped the database, otherwise the user would lose tracking of a DB
   /// that still lives on the server.
   @visibleForTesting

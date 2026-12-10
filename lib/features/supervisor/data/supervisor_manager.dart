@@ -3,11 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:isar_plus/isar_plus.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../core/config/app_config.dart';
-import '../../../core/database/isar_provider.dart';
+import '../../../core/database/app_database_provider.dart';
+import 'sqlite_supervisor_store.dart';
 import '../../../core/services/log_service.dart';
 import '../../../core/services/process_environment.dart';
 import '../../../core/services/process_tree_kill.dart';
@@ -42,8 +42,9 @@ class _RealSupervisedProcess implements SupervisedProcess {
 
 /// Spawns a program's command. The default implementation mirrors
 /// `CliProcessManager` (setsid on POSIX, cmd.exe on Windows).
-typedef SupervisorSpawner =
-    Future<SupervisedProcess> Function(SupervisorProgram program);
+typedef SupervisorSpawner = Future<SupervisedProcess> Function(
+  SupervisorProgram program,
+);
 
 /// Terminates an entire process tree rooted at [pid].
 typedef SupervisorTreeKiller = Future<void> Function(int pid);
@@ -81,11 +82,7 @@ class ManagedSupervisorProcess {
 
 final supervisorManagerProvider = Provider<SupervisorManager>((ref) {
   final manager = SupervisorManager(
-    // Late-bound on purpose. The database opens asynchronously, so a snapshot
-    // taken here would be null forever; and `ref.watch(isarProvider)` would
-    // rebuild the manager the moment the DB lands, reaping any process already
-    // started. Resolving at call time keeps one manager for the app's life.
-    isarResolver: () => ref.read(isarProvider).value,
+    store: SqliteSupervisorStore(ref.watch(appDatabaseProvider)),
   );
   ref.onDispose(() => manager.dispose());
   return manager;
@@ -99,7 +96,7 @@ final supervisorManagerProvider = Provider<SupervisorManager>((ref) {
 /// within a rolling window, then gives up and reports `fatal`.
 class SupervisorManager {
   final String? logsDirectory;
-  final Isar? Function() _isarResolver;
+  final SqliteSupervisorStore? _store;
   final SupervisorSpawner _spawner;
   final SupervisorTreeKiller _treeKiller;
   final SupervisorTreeKillerSync _treeKillerSync;
@@ -119,23 +116,17 @@ class SupervisorManager {
   /// Signals the parked backoff waits to give up.
   final Completer<void> _cancelSignal = Completer<void>();
 
-  /// [isar] pins a fixed database (tests); [isarResolver] resolves one lazily
-  /// (production), so a manager created before the async open still sees it.
   SupervisorManager({
     this.logsDirectory,
-    Isar? isar,
-    Isar? Function()? isarResolver,
+    this._store,
     SupervisorSpawner? spawner,
     SupervisorTreeKiller? treeKiller,
     SupervisorTreeKillerSync? treeKillerSync,
     SupervisorDelay? delay,
-  }) : _isarResolver = isarResolver ?? (isar != null ? () => isar : () => null),
-       _spawner = spawner ?? _defaultSpawn,
+  }) : _spawner = spawner ?? _defaultSpawn,
        _treeKiller = treeKiller ?? _defaultTreeKill,
        _treeKillerSync = treeKillerSync ?? killProcessTreeSync,
        _delay = delay ?? Future<void>.delayed;
-
-  Isar? get _isar => _isarResolver();
 
   Stream<int> get statusStream => _statusController.stream;
 
@@ -240,9 +231,8 @@ class SupervisorManager {
     final logBase = logsDirectory ?? p.join(AppConfig.baseDir, 'logs');
     final logDir = Directory(p.join(logBase, 'supervisor'));
     if (!logDir.existsSync()) logDir.createSync(recursive: true);
-    final sink = File(
-      p.join(logDir.path, '${program.name}.log'),
-    ).openWrite(mode: FileMode.append);
+    final sink = File(p.join(logDir.path, '${program.name}.log'))
+        .openWrite(mode: FileMode.append);
 
     final buffer = CircularLogBuffer();
     final controller = StreamController<String>.broadcast();
@@ -316,7 +306,7 @@ class SupervisorManager {
     // Decide on the *current* configuration, not the snapshot taken when the
     // process was started: the user may have edited autoRestart / maxRestarts /
     // the restart window while it was running.
-    final current = _isar?.supervisorPrograms.get(program.id) ?? program;
+    final current = _store == null ? program : _store.get(program.id);
 
     // A stale exit — one whose [managed] has already been replaced by a newer
     // live process (e.g. a `restart()` during the backoff wait) — must neither
@@ -332,7 +322,7 @@ class SupervisorManager {
       return;
     }
 
-    if (!current.enabled || !current.autoRestart) {
+    if (current == null || !current.enabled || !current.autoRestart) {
       if (isCurrent()) {
         _statuses[program.id] = SupervisorStatus.stopped;
         _notifyStatus(program.id);
@@ -381,9 +371,8 @@ class SupervisorManager {
     // so the configuration is re-read here: the snapshot taken before the
     // backoff is stale by now and would respawn a program the user just
     // disabled.
-    final isar = _isar;
-    final latest = isar?.supervisorPrograms.get(program.id);
-    final deleted = isar != null && latest == null;
+    final latest = _store?.get(program.id);
+    final deleted = _store != null && latest == null;
     final disabled = latest != null && (!latest.enabled || !latest.autoRestart);
     if (_cancelled) {
       // The manager is shutting down. The status is settled without the
@@ -438,11 +427,9 @@ class SupervisorManager {
     return start(program);
   }
 
-  /// Starts every enabled program stored in Isar.
+  /// Starts every enabled program stored in SQLite.
   Future<void> startAll() async {
-    final isar = _isar;
-    if (isar == null) return;
-    final programs = isar.supervisorPrograms.where().findAll();
+    final programs = _store?.list() ?? const <SupervisorProgram>[];
     for (final program in programs) {
       if (!program.enabled) continue;
       try {
@@ -455,13 +442,8 @@ class SupervisorManager {
 
   /// Starts only the programs marked `autoStart` (used on app launch).
   Future<void> startAutoStart() async {
-    final isar = _isar;
-    if (isar == null) return;
-    final programs = isar.supervisorPrograms
-        .where()
-        .autoStartEqualTo(true)
-        .enabledEqualTo(true)
-        .findAll();
+    final programs =
+        _store?.listAutoStartEnabled() ?? const <SupervisorProgram>[];
     for (final program in programs) {
       try {
         await start(program);

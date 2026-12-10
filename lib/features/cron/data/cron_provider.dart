@@ -1,22 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:isar_plus/isar_plus.dart';
 
-import '../../../core/database/isar_provider.dart';
+import '../../../core/database/app_database_provider.dart';
+import 'sqlite_cron_store.dart';
 import '../domain/cron_job.dart';
 import 'cron_scheduler_service.dart';
 
-/// Live list of cron jobs, watched straight from Isar.
-final cronJobsProvider = StreamProvider<List<CronJob>>((ref) async* {
-  final isarAsync = ref.watch(isarProvider);
-  final isar = isarAsync.value;
-  if (isar == null) {
-    yield const <CronJob>[];
-    return;
-  }
-  yield* isar.cronJobs.where().watch(fireImmediately: true);
-});
+/// Committed configurations, including the initial snapshot.
+final cronJobsProvider = StreamProvider<List<CronJob>>(
+  (ref) => SqliteCronStore(ref.watch(appDatabaseProvider)).watch(),
+);
 
 /// The set of job ids with a run in flight, following the scheduler's stream.
 final cronRunStateProvider = NotifierProvider<CronRunStateNotifier, Set<int>>(
@@ -47,31 +41,20 @@ class CronRunStateNotifier extends Notifier<Set<int>> {
   }
 }
 
-/// Persists jobs to Isar, allocating a fresh id for new records.
+/// Saves a configuration and exposes the assigned ID to form callers.
 class CronJobsRepository {
-  final Isar isar;
-  CronJobsRepository(this.isar);
+  final SqliteCronStore _store;
+  CronJobsRepository(this._store);
 
-  static bool isNew(CronJob job) => job.id == 0;
+  static bool isNew(CronJob row) => row.id == 0;
 
-  Future<void> save(CronJob job) async {
-    isar.write((_) {
-      if (job.id == 0) {
-        job.id = isar.cronJobs.autoIncrement();
-      }
-      isar.cronJobs.put(job);
-    });
+  Future<void> save(CronJob row) async {
+    row.id = _store.save(row).id;
   }
 
-  Future<void> delete(int id) async {
-    isar.write((_) => isar.cronJobs.delete(id));
-  }
+  Future<void> delete(int id) async => _store.delete(id);
 }
 
-final cronRepositoryProvider = Provider<CronJobsRepository>((ref) {
-  final isar = ref.watch(isarProvider).value;
-  if (isar == null) {
-    throw StateError('Isar is not open yet');
-  }
-  return CronJobsRepository(isar);
-});
+final cronRepositoryProvider = Provider<CronJobsRepository>(
+  (ref) => CronJobsRepository(SqliteCronStore(ref.watch(appDatabaseProvider))),
+);

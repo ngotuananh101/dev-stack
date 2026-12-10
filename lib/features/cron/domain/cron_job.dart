@@ -1,12 +1,5 @@
-import 'package:isar_plus/isar_plus.dart';
-
-part 'cron_job.g.dart';
-
-@collection
 class CronJob {
-  int id = 0; // Primary key. Set via collection.autoIncrement() on insert.
-
-  @Index(unique: true)
+  int id = 0; // Zero denotes a new record.
   late String name;
 
   late String schedule; // "*/5 * * * *" or "@daily"

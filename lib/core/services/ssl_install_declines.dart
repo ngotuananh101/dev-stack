@@ -6,10 +6,7 @@ import 'package:flutter/foundation.dart';
 /// Remembers which elevated installs the user has already said no to, so the
 /// app asks once instead of on every launch.
 ///
-/// This lives in its own JSON file rather than in [AppSettings]: adding a
-/// property to an Isar collection changes its schema, and this app resets the
-/// database when the schema does not match — losing every site, app and tunnel
-/// to record a single boolean is not a trade worth making.
+/// The separate file preserves existing prompt decisions independently of database storage.
 class SslInstallDeclines {
   SslInstallDeclines(this.path);
 
@@ -60,9 +57,8 @@ class SslInstallDeclines {
     try {
       await _file.parent.create(recursive: true);
       await _file.writeAsString(
-        const JsonEncoder.withIndent(
-          '  ',
-        ).convert({'declines': declines.toList()..sort()}),
+        const JsonEncoder.withIndent('  ')
+            .convert({'declines': declines.toList()..sort()}),
       );
     } catch (e) {
       // Failing to remember the answer only means asking again next launch.

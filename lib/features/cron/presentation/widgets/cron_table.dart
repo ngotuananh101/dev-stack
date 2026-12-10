@@ -11,7 +11,7 @@ import '../../domain/cron_expression.dart';
 import '../../domain/cron_job.dart';
 
 /// Table of cron jobs. Presentational: run state and every action arrive as
-/// parameters/callbacks, so it is testable without Isar or a timer.
+/// parameters/callbacks, so it is testable without a database or a timer.
 class CronTable extends StatelessWidget {
   final List<CronJob> jobs;
   final Set<int> runningIds;
@@ -303,8 +303,18 @@ class CronTable extends StatelessWidget {
         icon: LucideIcons.history,
         style: AppButtonStyle.secondary,
       ),
-      RowAction.icon('Edit', () => onEdit(job), icon: LucideIcons.edit, style: AppButtonStyle.secondary),
-      RowAction.icon('Delete', () => onDelete(job), icon: LucideIcons.trash2, style: AppButtonStyle.danger),
+      RowAction.icon(
+        'Edit',
+        () => onEdit(job),
+        icon: LucideIcons.edit,
+        style: AppButtonStyle.secondary,
+      ),
+      RowAction.icon(
+        'Delete',
+        () => onDelete(job),
+        icon: LucideIcons.trash2,
+        style: AppButtonStyle.danger,
+      ),
     ];
   }
 
@@ -328,13 +338,29 @@ class CronTable extends StatelessWidget {
   Widget _buildStatusChip(CronJob job) {
     switch (job.lastStatus) {
       case 'running':
-        return const StatusChip(type: StatusType.restarting, label: 'Running', fontSize: AppTextSize.xxxs);
+        return const StatusChip(
+          type: StatusType.restarting,
+          label: 'Running',
+          fontSize: AppTextSize.xxxs,
+        );
       case 'success':
-        return const StatusChip(type: StatusType.stable, label: 'Success', fontSize: AppTextSize.xxxs);
+        return const StatusChip(
+          type: StatusType.stable,
+          label: 'Success',
+          fontSize: AppTextSize.xxxs,
+        );
       case 'failed':
-        return const StatusChip(type: StatusType.stopped, label: 'Failed', fontSize: AppTextSize.xxxs);
+        return const StatusChip(
+          type: StatusType.stopped,
+          label: 'Failed',
+          fontSize: AppTextSize.xxxs,
+        );
       default:
-        return const StatusChip(type: StatusType.warning, label: 'Never', fontSize: AppTextSize.xxxs);
+        return const StatusChip(
+          type: StatusType.warning,
+          label: 'Never',
+          fontSize: AppTextSize.xxxs,
+        );
     }
   }
 }

@@ -1,12 +1,5 @@
-import 'package:isar_plus/isar_plus.dart';
-
-part 'installed_app.g.dart';
-
-@collection
 class InstalledApp {
-  int id = 0; // Primary key. Set via collection.autoIncrement() on insert.
-
-  @Index(unique: true)
+  int id = 0; // Zero denotes a new record.
   late String appId;
 
   late String appName;
@@ -18,13 +11,9 @@ class InstalledApp {
 
   String? execFilePath;
   String? cliFilePath;
-
-  @Index()
   bool addedToPath = false;
 
   bool autoStartService = false;
-
-  @Index()
   String? groupName;
 
   bool isDefault = false;

@@ -1,3 +1,5 @@
+import 'package:dev_stack/core/database/app_database.dart';
+import 'package:dev_stack/core/database/app_database_provider.dart';
 import 'package:dev_stack/core/theme/app_theme.dart';
 import 'package:dev_stack/features/apps/data/apps_provider.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
@@ -33,6 +35,9 @@ class _StaticAppsNotifier extends Apps {
 }
 
 void main() {
+  late AppDatabase db;
+  setUp(() => db = AppDatabase.openInMemory(defaultBaseDir: '/fixture'));
+  tearDown(() => db.close());
   // The window a modal may be resized to. [MediaQuery] reads the size from the
   // view, so the test drives the view rather than the surface.
   void setWindow(WidgetTester tester, Size size) {
@@ -98,7 +103,10 @@ void main() {
       setWindow(tester, const Size(1000, 800));
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [appsProvider.overrideWith(_StaticAppsNotifier.new)],
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            appsProvider.overrideWith(_StaticAppsNotifier.new),
+          ],
           child: MaterialApp(
             theme: AppTheme.darkTheme,
             home: Scaffold(body: modals[name]!()),
@@ -146,7 +154,10 @@ void main() {
         setWindow(tester, Size(width.toDouble(), 800));
         await tester.pumpWidget(
           ProviderScope(
-            overrides: [appsProvider.overrideWith(_StaticAppsNotifier.new)],
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              appsProvider.overrideWith(_StaticAppsNotifier.new),
+            ],
             child: MaterialApp(home: Scaffold(body: entry.value())),
           ),
         );

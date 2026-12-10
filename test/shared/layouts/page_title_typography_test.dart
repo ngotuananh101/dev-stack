@@ -1,3 +1,5 @@
+import 'package:dev_stack/core/database/app_database.dart';
+import 'package:dev_stack/core/database/app_database_provider.dart';
 import 'package:dev_stack/core/theme/app_text_size.dart';
 import 'package:dev_stack/features/apps/data/apps_provider.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
@@ -21,6 +23,9 @@ class _StaticAppsNotifier extends Apps {
 }
 
 void main() {
+  late AppDatabase db;
+  setUp(() => db = AppDatabase.openInMemory(defaultBaseDir: '/fixture'));
+  tearDown(() => db.close());
   final pages = <String, (Widget, String)>{
     'apps': (const AppsPage(), 'Marketplace'),
     'tunnels': (const TunnelsPage(), 'Tunnels'),
@@ -42,7 +47,10 @@ void main() {
       // the overridden providers declare dependencies.
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [appsProvider.overrideWith(_StaticAppsNotifier.new)],
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            appsProvider.overrideWith(_StaticAppsNotifier.new),
+          ],
           child: MaterialApp(home: Scaffold(body: page)),
         ),
       );

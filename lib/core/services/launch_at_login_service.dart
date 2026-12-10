@@ -1,5 +1,15 @@
 import 'package:launch_at_startup/launch_at_startup.dart';
 
+/// Whether a settings change may write the OS startup registration.
+///
+/// A change is only a user decision when it moves between two recorded
+/// values. The first value a session reads is not one: after the storage
+/// cutover the persisted default is `false`, and treating that as an opt-out
+/// would silently remove a registration the user enabled in an earlier
+/// version.
+bool shouldSyncLaunchAtLogin(bool? previous, bool? next) =>
+    previous != null && next != null && previous != next;
+
 void syncLaunchAtLogin({
   required bool enabled,
   required String appName,

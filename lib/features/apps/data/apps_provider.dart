@@ -1,8 +1,9 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:path/path.dart' as p;
 import 'package:dio/dio.dart';
+
 import '../../../core/config/app_config.dart';
-import '../../../core/database/isar_provider.dart';
+import '../../../core/database/app_database_provider.dart';
 import '../domain/app_model.dart';
 import 'apps_repository.dart';
 import 'app_installer_service.dart';
@@ -13,8 +14,10 @@ import '../../../core/services/path_service.dart';
 import '../../../shared/providers/error_provider.dart';
 
 import 'dart:io';
+
 import 'rustfs_settings_provider.dart';
 import 'meilisearch_settings_provider.dart';
+
 import 'package:url_launcher/url_launcher_string.dart';
 import 'package:dev_stack/core/services/log_service.dart';
 
@@ -22,8 +25,8 @@ part 'apps_provider.g.dart';
 
 @Riverpod(keepAlive: true)
 Future<AppsRepository> appsRepository(Ref ref) async {
-  final isar = await ref.watch(isarProvider.future);
-  return AppsRepository(isar);
+  final database = ref.watch(appDatabaseProvider);
+  return AppsRepository(database);
 }
 
 @Riverpod(keepAlive: true)

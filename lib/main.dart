@@ -1,14 +1,19 @@
 import 'dart:async';
 import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:nativeapi/nativeapi.dart' show Application;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:isar_plus/isar_plus.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:toastification/toastification.dart';
 import 'package:window_manager/window_manager.dart';
+
 import 'core/config/app_config.dart';
-import 'core/database/isar_provider.dart';
+import 'core/database/app_database.dart';
+import 'core/database/app_database_provider.dart';
+import 'core/database/database_bootstrap.dart';
+import 'core/database/sqlite_smoke_check.dart';
 import 'core/services/window_api.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/app_radius.dart';
@@ -32,17 +37,29 @@ import 'features/supervisor/presentation/supervisor_page.dart';
 import 'features/supervisor/data/supervisor_manager.dart';
 import 'features/cron/presentation/cron_page.dart';
 import 'features/cron/data/cron_scheduler_service.dart';
-import 'features/tunnels/domain/tunnel_model.dart';
+import 'features/tunnels/data/sqlite_tunnels_store.dart';
+import 'features/sites/data/sqlite_sites_store.dart';
 import 'core/services/window_service.dart';
 import 'shared/utils/app_dialogs.dart';
 import 'core/services/ssl_service.dart';
 import 'core/services/linux_desktop_service.dart';
-import 'core/security/app_http_overrides.dart';
 import 'features/apps/data/app_installer_service.dart';
-import 'features/settings/domain/app_settings.dart';
+
 import 'package:dev_stack/core/services/log_service.dart';
 
-void main() async {
+void main(List<String> arguments) async {
+  // This explicit verification mode bypasses plugins, desktop integration,
+  // settings bootstrap, and every managed service. Never use a real profile.
+  if (arguments.isNotEmpty && arguments.first == '--sqlite-smoke-test') {
+    if (arguments.length != 2) exit(64);
+    try {
+      runSqliteSmokeCheck(Directory(arguments[1]));
+      exit(0);
+    } catch (_) {
+      stderr.writeln('SQLite packaged smoke verification failed');
+      exit(1);
+    }
+  }
   WidgetsFlutterBinding.ensureInitialized();
 
   if (Platform.isLinux) {
@@ -55,16 +72,6 @@ void main() async {
     // `_cachedIconPath` is filled in, so the work just runs alongside startup.
     unawaited(LinuxDesktopService.ensureDesktopIntegration());
   }
-
-  // Load persisted baseDir from Isar before anything else
-  final isar = await IsarInstance.getInstance();
-  final settings = isar.appSettings.where().findFirst();
-  if (settings != null) {
-    AppConfig.initialize(baseDir: settings.baseDir);
-  }
-  AppHttpOverrides.install(
-    allowInsecureSsl: settings?.allowInsecureSsl ?? false,
-  );
 
   final packageInfo = await PackageInfo.fromPlatform();
   final appVersion = packageInfo.version;
@@ -96,7 +103,137 @@ void main() async {
     Application.instance.setIcon(_resolveIconPath());
   });
 
-  runApp(ProviderScope(child: MyApp(appVersion: appVersion)));
+  // The scope that carries the open connection is created by DatabaseStartup,
+  // and it is the only one: a second scope above it would own every
+  // non-scoped consumer and hand them the un-bootstrapped provider. The lint
+  // cannot see through the widget, so the root ProviderScope it asks for is
+  // the one mounted below.
+  // ignore: riverpod_lint/missing_provider_scope
+  runApp(
+    DatabaseStartup(
+      bootstrap: DatabaseBootstrap(
+        supportDirectory: getApplicationSupportDirectory,
+        defaultBaseDir: AppConfig.defaultBaseDir,
+      ),
+      ready: (_) => MyApp(appVersion: appVersion),
+    ),
+  );
+}
+
+/// Does not mount the normal app or its providers until SQLite is ready.
+class DatabaseStartup extends StatefulWidget {
+  const DatabaseStartup({
+    super.key,
+    required this.bootstrap,
+    required this.ready,
+  });
+
+  final DatabaseBootstrap bootstrap;
+  final WidgetBuilder ready;
+
+  @override
+  State<DatabaseStartup> createState() => _DatabaseStartupState();
+}
+
+class _DatabaseStartupState extends State<DatabaseStartup> {
+  late Future<AppDatabase> _opening = _openDatabase();
+  bool _revealedFailure = false;
+
+  // A failed retry can complete before FutureBuilder's next frame attaches to
+  // it. Handle that interval without changing the future or swallowing the
+  // error that FutureBuilder must display.
+  Future<AppDatabase> _openDatabase() {
+    final opening = widget.bootstrap.open();
+    opening.ignore();
+    return opening;
+  }
+
+  @override
+  void dispose() {
+    widget.bootstrap.close();
+    super.dispose();
+  }
+
+  /// Shows the window once per failed attempt, including a sign-in launch.
+  void _revealFailedWindow() {
+    if (_revealedFailure) return;
+    _revealedFailure = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) => revealCurrentWindow());
+  }
+
+  static String _failureMessage(Object? error) => switch (error) {
+    DatabaseOpenException(reason: DatabaseOpenFailure.busy) =>
+      'The database is busy. Close any other running instance and try again.',
+    DatabaseOpenException(reason: DatabaseOpenFailure.unsupportedSchema) =>
+      'This database needs a newer version of Ponta DevStack.',
+    DatabaseOpenException(reason: DatabaseOpenFailure.corrupt) =>
+      'The database could not be read. Existing files have not been reset.',
+    _ => 'Check that the application data folder is accessible and try again.',
+  };
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<AppDatabase>(
+    future: _opening,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState == ConnectionState.done &&
+          snapshot.hasData) {
+        return ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(snapshot.requireData),
+          ],
+          child: Builder(builder: widget.ready),
+        );
+      }
+      final failed =
+          snapshot.connectionState == ConnectionState.done && snapshot.hasError;
+      if (failed) {
+        // A sign-in launch keeps the window hidden for the tray, but nothing
+        // here started the tray: without this the error and Retry are never
+        // seen.
+        _revealFailedWindow();
+        return _buildRecovery(_failureMessage(snapshot.error));
+      }
+      return _buildRecovery(null);
+    },
+  );
+
+  Widget _buildRecovery(String? message) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: AppTheme.darkTheme,
+    builder: VirtualWindowFrameInit(),
+    home: Scaffold(
+      body: Column(
+        children: [
+          const AppHeader(),
+          Expanded(
+            child: Center(
+              child: message == null
+                  ? const CircularProgressIndicator()
+                  : Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('Could not open the local database'),
+                          const SizedBox(height: 8),
+                          Text(message, textAlign: TextAlign.center),
+                          const SizedBox(height: 16),
+                          FilledButton(
+                            onPressed: () => setState(() {
+                              _revealedFailure = false;
+                              _opening = _openDatabase();
+                            }),
+                            child: const Text('Retry'),
+                          ),
+                        ],
+                      ),
+                    ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// Resolves [iconPath] to a path the native side can open.
@@ -153,6 +290,7 @@ class _MainScreenState extends ConsumerState<MainScreen> {
     super.initState();
     // Initialize SSL Root CA if not already installed
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
       // Startup never installs anything privileged on its own: the service
       // asks through this callback, and a \"no\" is remembered so the question
       // does not come back on every launch.
@@ -190,32 +328,24 @@ class _MainScreenState extends ConsumerState<MainScreen> {
             ),
       );
 
-      // Auto-start tunnels with autoStart == true
-      final isar = await IsarInstance.getInstance();
-      final autoTunnels = isar.tunnelModels
-          .where()
-          .autoStartEqualTo(true)
-          .findAll();
-      for (final tunnel in autoTunnels) {
+      final db = ref.read(appDatabaseProvider);
+      for (final tunnel in SqliteTunnelsStore(db).listAutoStart()) {
         ref.read(tunnelSessionsProvider.notifier).start(tunnel);
       }
-
-      // Resolve the Isar provider first: the manager/scheduler resolve Isar
-      // lazily, and a read before this future completes would see null and
-      // silently start nothing.
-      final isarDb = await ref.read(isarProvider.future);
 
       // Start auto-start CLI sites from the boot path. Their vhost reverse
       // proxies to `127.0.0.1:<port>` as soon as the webserver starts, so
       // leaving this to the (autoDispose) Sites provider meant 502s until the
       // Sites tab was opened — a Vite dev server showed it most clearly.
       await startAutoStartCliSites(
-        isar: isarDb,
+        store: SqliteSitesStore(db),
         manager: ref.read(cliProcessManagerProvider),
         logger: ref.read(logServiceProvider),
       );
 
+      if (!mounted) return;
       await ref.read(supervisorManagerProvider).startAutoStart();
+      if (!mounted) return;
       ref.read(cronSchedulerProvider).start();
     });
   }

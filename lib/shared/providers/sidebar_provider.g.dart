@@ -11,7 +11,7 @@ part of 'sidebar_provider.dart';
 /// Whether the navigation sidebar is collapsed to its icon-only width.
 ///
 /// A narrow window leaves the main content very little room while the sidebar
-/// still holds its full 240px, so the user can fold it away to 64px.
+/// still holds its full 200px, so the user can fold it away to 64px.
 
 @ProviderFor(SidebarCollapsed)
 final sidebarCollapsedProvider = SidebarCollapsedProvider._();
@@ -19,13 +19,13 @@ final sidebarCollapsedProvider = SidebarCollapsedProvider._();
 /// Whether the navigation sidebar is collapsed to its icon-only width.
 ///
 /// A narrow window leaves the main content very little room while the sidebar
-/// still holds its full 240px, so the user can fold it away to 64px.
+/// still holds its full 200px, so the user can fold it away to 64px.
 final class SidebarCollapsedProvider
     extends $NotifierProvider<SidebarCollapsed, bool> {
   /// Whether the navigation sidebar is collapsed to its icon-only width.
   ///
   /// A narrow window leaves the main content very little room while the sidebar
-  /// still holds its full 240px, so the user can fold it away to 64px.
+  /// still holds its full 200px, so the user can fold it away to 64px.
   SidebarCollapsedProvider._()
     : super(
         from: null,
@@ -58,7 +58,7 @@ String _$sidebarCollapsedHash() => r'c4517adc7df6880e9adc9bcd7371ccbc36a082be';
 /// Whether the navigation sidebar is collapsed to its icon-only width.
 ///
 /// A narrow window leaves the main content very little room while the sidebar
-/// still holds its full 240px, so the user can fold it away to 64px.
+/// still holds its full 200px, so the user can fold it away to 64px.
 
 abstract class _$SidebarCollapsed extends $Notifier<bool> {
   bool build();

@@ -33,7 +33,7 @@ final class RedisProvider
   Redis create() => Redis();
 }
 
-String _$redisHash() => r'932cacef34446d7e0442a9ddfc2083ce58d95fe8';
+String _$redisHash() => r'60016773ea5a70a616337e998ad009bdd2ffa40a';
 
 abstract class _$Redis extends $AsyncNotifier<List<RedisKey>> {
   FutureOr<List<RedisKey>> build();
@@ -108,7 +108,7 @@ final class RedisDbStatsProvider
   }
 }
 
-String _$redisDbStatsHash() => r'adfbaae17669e2cff99dd17270285a4d080faab1';
+String _$redisDbStatsHash() => r'30ec8e45452d3446e50b985b43c5e2350a5609c3';
 
 final class RedisDbStatsFamily extends $Family
     with $FunctionalFamilyOverride<FutureOr<Map<int, int>>, AppModel> {

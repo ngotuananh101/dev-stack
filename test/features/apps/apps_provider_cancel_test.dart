@@ -13,7 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/test_ref.dart';
 
-/// In-memory repository so the notifier can load/save without Isar.
+/// In-memory repository so the notifier can load/save without a database.
 class _FakeRepository implements AppsRepository {
   final List<AppModel> apps;
 

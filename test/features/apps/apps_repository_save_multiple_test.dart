@@ -2,52 +2,21 @@ import 'dart:io';
 
 import 'package:dev_stack/features/apps/data/apps_repository.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
-import 'package:dev_stack/features/apps/domain/installed_app.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:isar_plus/isar_plus.dart';
-
-String? _isarLibraryPath() {
-  final libName = Platform.isWindows
-      ? 'isar_plus.dll'
-      : (Platform.isLinux ? 'libisar_plus.so' : null);
-  if (libName == null) return null;
-
-  final pubCache =
-      Platform.environment['PUB_CACHE'] ??
-      (Platform.isWindows
-          ? '${Platform.environment['LOCALAPPDATA']}\\Pub\\Cache'
-          : '${Platform.environment['HOME']}/.pub-cache');
-  final hosted = Directory('$pubCache/hosted/pub.dev');
-  if (!hosted.existsSync()) return null;
-
-  for (final entry in hosted.listSync()) {
-    if (entry is! Directory) continue;
-    if (!entry.path.contains('isar_plus_flutter_libs-')) continue;
-    final candidate = File(
-      '${entry.path}/${Platform.isWindows ? 'windows' : 'linux'}/$libName',
-    );
-    if (candidate.existsSync()) return candidate.path;
-  }
-  return null;
-}
+import 'package:dev_stack/core/database/app_database.dart';
+import 'package:dev_stack/features/apps/data/sqlite_installed_apps_store.dart';
 
 void main() {
-  late Isar isar;
+  late AppDatabase db;
   late AppsRepository repository;
-  final libraryPath = _isarLibraryPath();
 
   setUp(() {
     final tempDir = Directory.systemTemp.createTempSync('devstack_apps_test_');
     addTearDown(() => tempDir.deleteSync(recursive: true));
 
-    Isar.initialize(libraryPath);
-    isar = Isar.open(
-      schemas: [InstalledAppSchema],
-      directory: tempDir.path,
-      name: 'apps_repo_test_${DateTime.now().microsecondsSinceEpoch}',
-    );
-    addTearDown(isar.close);
-    repository = AppsRepository(isar);
+    db = AppDatabase.openInMemory(defaultBaseDir: '/fixture');
+    addTearDown(db.close);
+    repository = AppsRepository(db);
   });
 
   AppModel makeApp(String id, String name, {String version = '1.0.0'}) {
@@ -77,7 +46,7 @@ void main() {
         await repository.save(app2);
         await repository.save(app3);
 
-        final all = isar.installedApps.where().findAll();
+        final all = SqliteInstalledAppsStore(db).list();
         expect(
           all.length,
           equals(3),
@@ -94,40 +63,33 @@ void main() {
           reason: 'Each app must have a distinct primary key id',
         );
       },
-      skip: libraryPath == null ? 'Isar native library not available' : false,
     );
 
-    test(
-      'updating an existing app preserves its id and does not overwrite other apps',
-      () async {
-        final app1 = makeApp('nginx', 'Nginx', version: '1.24.0');
-        final app2 = makeApp('php82', 'PHP 8.2', version: '8.2.0');
+    test('updating an existing app preserves its id and does not overwrite other apps', () async {
+      final app1 = makeApp('nginx', 'Nginx', version: '1.24.0');
+      final app2 = makeApp('php82', 'PHP 8.2', version: '8.2.0');
 
-        await repository.save(app1);
-        await repository.save(app2);
+      await repository.save(app1);
+      await repository.save(app2);
 
-        // Update app1 to a new version
-        final app1Updated = makeApp('nginx', 'Nginx', version: '1.26.0');
-        await repository.save(app1Updated);
+      // Update app1 to a new version
+      final app1Updated = makeApp('nginx', 'Nginx', version: '1.26.0');
+      await repository.save(app1Updated);
 
-        final all = isar.installedApps.where().findAll();
-        expect(all.length, equals(2));
+      final all = SqliteInstalledAppsStore(db).list();
+      expect(all.length, equals(2));
 
-        final nginx = isar.installedApps
-            .where()
-            .appIdEqualTo('nginx')
-            .findFirst();
-        expect(nginx, isNotNull);
-        expect(nginx!.version, equals('1.26.0'));
+      final nginx = SqliteInstalledAppsStore(db)
+          .list()
+          .firstWhere((row) => row.appId == 'nginx');
+      expect(nginx, isNotNull);
+      expect(nginx.version, equals('1.26.0'));
 
-        final php = isar.installedApps
-            .where()
-            .appIdEqualTo('php82')
-            .findFirst();
-        expect(php, isNotNull);
-        expect(php!.version, equals('8.2.0'));
-      },
-      skip: libraryPath == null ? 'Isar native library not available' : false,
-    );
+      final php = SqliteInstalledAppsStore(db)
+          .list()
+          .firstWhere((row) => row.appId == 'php82');
+      expect(php, isNotNull);
+      expect(php.version, equals('8.2.0'));
+    });
   });
 }

@@ -6,7 +6,8 @@ import 'package:dev_stack/features/apps/data/apps_repository.dart';
 import 'package:dev_stack/features/apps/domain/installed_app.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:isar_plus/isar_plus.dart';
+import 'package:dev_stack/core/database/app_database.dart';
+import 'package:dev_stack/features/apps/data/sqlite_installed_apps_store.dart';
 import 'package:path/path.dart' as p;
 
 const _catalogUrl = 'https://example.test/catalog.json';
@@ -37,29 +38,6 @@ class _CatalogAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-String? _isarLibraryPath() {
-  if (!Platform.isLinux && !Platform.isWindows) return null;
-  final libName = Platform.isWindows ? 'isar_plus.dll' : 'libisar_plus.so';
-  final pubCache =
-      Platform.environment['PUB_CACHE'] ??
-      (Platform.isWindows
-          ? '${Platform.environment['LOCALAPPDATA']}\\Pub\\Cache'
-          : '${Platform.environment['HOME']}/.pub-cache');
-  final hosted = Directory('$pubCache/hosted/pub.dev');
-  if (!hosted.existsSync()) return null;
-  for (final entry in hosted.listSync()) {
-    if (entry is! Directory ||
-        !entry.path.contains('isar_plus_flutter_libs-')) {
-      continue;
-    }
-    final candidate = File(
-      p.join(entry.path, Platform.isWindows ? 'windows' : 'linux', libName),
-    );
-    if (candidate.existsSync()) return candidate.path;
-  }
-  return null;
-}
-
 String _catalog(List<Map<String, dynamic>> apps) =>
     jsonEncode({'version': 'test', 'apps': apps});
 
@@ -78,9 +56,9 @@ void main() {
 
   tearDown(() => supportDir.deleteSync(recursive: true));
 
-  AppsRepository repository(String responseBody, [Isar? isar]) =>
+  AppsRepository repository(String responseBody, [AppDatabase? db]) =>
       AppsRepository.withDependencies(
-        isar,
+        db,
         dio: Dio()..httpClientAdapter = _CatalogAdapter(responseBody),
         supportDirectory: () async => supportDir,
       );
@@ -145,92 +123,75 @@ void main() {
     });
   }
 
-  final libraryPath = _isarLibraryPath();
-  Isar openTestDatabase() {
-    final dbDir = Directory(p.join(supportDir.path, 'db'))..createSync();
-    Isar.initialize(libraryPath);
-    final isar = Isar.open(
-      schemas: [InstalledAppSchema],
-      directory: dbDir.path,
-      name: 'catalog_cache_${DateTime.now().microsecondsSinceEpoch}',
-    );
-    addTearDown(isar.close);
-    return isar;
+  AppDatabase openTestDatabase() {
+    final db = AppDatabase.openInMemory(defaultBaseDir: '/fixture');
+    addTearDown(db.close);
+    return db;
   }
 
   final skipLinuxIntegration = !Platform.isLinux
       ? 'Requires the Linux catalog'
-      : libraryPath == null
-      ? 'Isar native library not available'
       : false;
 
-  test(
-    'legacy Linux cache adds only bundled Compass and retains its installed state',
-    () async {
-      final isar = openTestDatabase();
-      final location = p.join(supportDir.path, 'installed', 'compass');
-      final executable = p.join(location, 'MongoDB Compass');
-      isar.write((_) {
-        isar.installedApps.put(
-          InstalledApp(
-            appId: 'mongodb-compass',
-            appName: 'MongoDB Compass',
-            location: location,
-            status: 'stopped',
-            version: '1.53.2',
-            execFilePath: executable,
-          )..id = isar.installedApps.autoIncrement(),
-        );
-      });
-      final legacy = _catalog([
-        {
-          'id': 'redis',
-          'name': 'Cached Redis',
-          'versions': {'9.0.0': 'https://example.test/redis.tar.gz'},
-        },
-      ]);
-      cache.writeAsStringSync(legacy);
+  test('legacy Linux cache adds only bundled Compass and retains its installed state', () async {
+    final db = openTestDatabase();
+    final location = p.join(supportDir.path, 'installed', 'compass');
+    final executable = p.join(location, 'MongoDB Compass');
+    SqliteInstalledAppsStore(db).save(
+      InstalledApp(
+        appId: 'mongodb-compass',
+        appName: 'MongoDB Compass',
+        location: location,
+        status: 'stopped',
+        version: '1.53.2',
+        execFilePath: executable,
+      ),
+    );
 
-      final apps = await repository('{}', isar).getAll();
-      expect(
-        apps.map((app) => app.appId),
-        unorderedEquals(['redis', 'mongodb-compass']),
-      );
-      final redis = apps.singleWhere((app) => app.appId == 'redis');
-      expect(redis.name, 'Cached Redis');
-      expect(redis.versionLinks, {
-        '9.0.0': 'https://example.test/redis.tar.gz',
-      });
-      final compass = apps.singleWhere((app) => app.appId == 'mongodb-compass');
-      expect(compass.isInstalled, isTrue);
-      expect(compass.installedVersion, '1.53.2');
-      expect(compass.location, location);
-      expect(compass.execFilePath, executable);
-      expect(compass.versions, isNotEmpty);
-      expect(cache.readAsStringSync(), legacy);
-    },
-    skip: skipLinuxIntegration,
-  );
+    final legacy = _catalog([
+      {
+        'id': 'redis',
+        'name': 'Cached Redis',
+        'versions': {'9.0.0': 'https://example.test/redis.tar.gz'},
+      },
+    ]);
+    cache.writeAsStringSync(legacy);
+
+    final apps = await repository('{}', db).getAll();
+    expect(
+      apps.map((app) => app.appId),
+      unorderedEquals(['redis', 'mongodb-compass']),
+    );
+    final redis = apps.singleWhere((app) => app.appId == 'redis');
+    expect(redis.name, 'Cached Redis');
+    expect(redis.versionLinks, {'9.0.0': 'https://example.test/redis.tar.gz'});
+    final compass = apps.singleWhere((app) => app.appId == 'mongodb-compass');
+    expect(compass.isInstalled, isTrue);
+    expect(compass.installedVersion, '1.53.2');
+    expect(compass.location, location);
+    expect(compass.execFilePath, executable);
+    expect(compass.versions, isNotEmpty);
+    expect(cache.readAsStringSync(), legacy);
+  }, skip: skipLinuxIntegration);
 
   test(
     'Linux cache with Compass keeps its own version without duplicates',
     () async {
-      final isar = openTestDatabase();
+      final db = openTestDatabase();
       cache.writeAsStringSync(
         _catalog([
           {
             'id': 'mongodb-compass',
             'name': 'Cached Compass',
             'versions': {
-              '1.88.0':
-                  'https://github.com/mongodb-js/compass/releases/download/v1.88.0/mongodb-compass-1.88.0-linux-x64.tar.gz',
+              '1.88.0': 'https://github.com/mongodb-js/compass/releases/download/v1.88.0/mongodb-compass-1.88.0-linux-x64.tar.gz',
             },
             'sha256': {'1.88.0': 'a' * 64},
           },
         ]),
       );
 
-      final compass = (await repository('{}', isar).getAll()).single;
+      final compass = (await repository('{}', db).getAll()).single;
       expect(compass.appId, 'mongodb-compass');
       expect(compass.name, 'Cached Compass');
       expect(compass.versions, ['1.88.0']);
@@ -242,21 +203,19 @@ void main() {
   test(
     'reuses a legacy Linux download with the latest installed state',
     () async {
-      final isar = openTestDatabase();
+      final db = openTestDatabase();
       final location = p.join(supportDir.path, 'installed', 'compass');
       final executable = p.join(location, 'MongoDB Compass');
-      isar.write((_) {
-        isar.installedApps.put(
-          InstalledApp(
-            appId: 'mongodb-compass',
-            appName: 'MongoDB Compass',
-            location: location,
-            status: 'stopped',
-            version: '1.53.2',
-            execFilePath: executable,
-          )..id = isar.installedApps.autoIncrement(),
-        );
-      });
+      SqliteInstalledAppsStore(db).save(
+        InstalledApp(
+          appId: 'mongodb-compass',
+          appName: 'MongoDB Compass',
+          location: location,
+          status: 'stopped',
+          version: '1.53.2',
+          execFilePath: executable,
+        ),
+      );
 
       final legacyDownload = _catalog([
         {
@@ -266,25 +225,22 @@ void main() {
         },
       ]);
 
-      final repo = repository(legacyDownload, isar);
+      final repo = repository(legacyDownload, db);
       await repo.updateAppListFromUrl(_catalogUrl);
-      isar.write((_) {
-        final compass = isar.installedApps
-            .where()
-            .appIdEqualTo('mongodb-compass')
-            .findFirst()!;
-        compass.version = '1.53.3';
-        isar.installedApps.put(compass);
-        isar.installedApps.put(
-          InstalledApp(
-            appId: 'redis',
-            appName: 'Redis',
-            location: p.join(supportDir.path, 'installed', 'redis'),
-            status: 'stopped',
-            version: '9.0.1',
-          )..id = isar.installedApps.autoIncrement(),
-        );
-      });
+      final installedCompass = SqliteInstalledAppsStore(db)
+          .list()
+          .firstWhere((row) => row.appId == 'mongodb-compass');
+      installedCompass.version = '1.53.3';
+      SqliteInstalledAppsStore(db).save(installedCompass);
+      SqliteInstalledAppsStore(db).save(
+        InstalledApp(
+          appId: 'redis',
+          appName: 'Redis',
+          location: p.join(supportDir.path, 'installed', 'redis'),
+          status: 'stopped',
+          version: '9.0.1',
+        ),
+      );
 
       // The working cache must remain the downloaded payload; overlaying
       // bundled Compass is a load-time merge, not a cache rewrite.
@@ -317,15 +273,15 @@ void main() {
   );
 
   test('invalid cached catalog falls back to the bundled catalog', () async {
-    final isar = openTestDatabase();
+    final db = openTestDatabase();
     final invalid = _catalog([
       {'id': 'redis', 'category': 'database', 'versions': {}},
     ]);
     cache.writeAsStringSync(invalid);
 
-    final apps = await repository('{}', isar).getAll();
+    final apps = await repository('{}', db).getAll();
 
     expect(apps.singleWhere((app) => app.appId == 'redis').name, 'Redis');
     expect(cache.readAsStringSync(), invalid);
-  }, skip: libraryPath == null ? 'Isar native library not available' : false);
+  });
 }

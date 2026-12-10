@@ -2,7 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:isar_plus/isar_plus.dart';
+
+import '../../../core/database/app_database.dart';
+import 'sqlite_installed_apps_store.dart';
+
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:dio/dio.dart';
@@ -13,26 +16,23 @@ import '../domain/installed_app.dart';
 import 'package:dev_stack/core/services/log_service.dart';
 
 class AppsRepository {
-  final Isar? _isar;
+  final AppDatabase? _database;
   final Dio? _dio;
   final Future<Directory> Function() _supportDirectory;
   List<dynamic>? _freshCatalogEntries;
 
-  AppsRepository([Isar? isar]) : this.withDependencies(isar);
+  AppsRepository([AppDatabase? database]) : this.withDependencies(database);
 
   AppsRepository.withDependencies(
-    Isar? isar, {
+    AppDatabase? database, {
     this._dio,
     Future<Directory> Function()? supportDirectory,
-  }) : _isar = isar,
+  }) : _database = database,
        _supportDirectory = supportDirectory ?? getApplicationSupportDirectory;
 
-  Isar get isar {
-    if (_isar == null) {
-      throw StateError('AppsRepository initialized without Isar instance');
-    }
-    return _isar;
-  }
+  SqliteInstalledAppsStore get _store => SqliteInstalledAppsStore(
+    _database ?? (throw StateError('AppsRepository requires a database')),
+  );
 
   static bool isSecureCatalogUrl(String url) {
     final uri = Uri.tryParse(url.trim());
@@ -213,7 +213,7 @@ class AppsRepository {
       final freshEntries = _freshCatalogEntries;
       _freshCatalogEntries = null;
       final localFile = freshEntries == null ? await _catalogCacheFile() : null;
-      final installedApps = isar.installedApps.where().findAll();
+      final installedApps = _store.list();
       final installedMap = {for (var a in installedApps) a.appId: a};
 
       if (freshEntries != null) {
@@ -265,69 +265,27 @@ class AppsRepository {
   }
 
   Future<void> save(AppModel app) async {
-    isar.write((_) {
-      // isar_plus has no `Isar.autoIncrement` sentinel: id `0` is a real
-      // primary key, so putting a fresh InstalledApp without an id would
-      // overwrite the row with id 0 on every install — leaving the database
-      // holding only the most recently installed app. Reuse the existing
-      // row's id when this app is already stored, otherwise ask the
-      // collection for a fresh auto-increment id.
-      final existing = isar.installedApps
-          .where()
-          .appIdEqualTo(app.appId)
-          .findFirst();
-
-      final installed = InstalledApp(
-        appId: app.appId,
-        appName: app.name,
-        location: app.location ?? '',
-        status: app.status ?? 'not_installed',
-        version: app.installedVersion,
-        installedAt: app.installedAt ?? DateTime.now(),
-        execFilePath: app.execFilePath,
-        cliFilePath: app.cliFilePath,
-        addedToPath: app.isAddedToPath,
-        autoStartService: app.autoStartService,
-        groupName: app.groupName,
-        isDefault: app.isDefault,
-        extraInfoJson: app.extraInfoJson,
-      )..id = existing?.id ?? isar.installedApps.autoIncrement();
-
-      isar.installedApps.put(installed);
-    });
+    final installed = InstalledApp(
+      appId: app.appId,
+      appName: app.name,
+      location: app.location ?? '',
+      status: app.status ?? 'not_installed',
+      version: app.installedVersion,
+      installedAt: app.installedAt ?? DateTime.now(),
+      execFilePath: app.execFilePath,
+      cliFilePath: app.cliFilePath,
+      addedToPath: app.isAddedToPath,
+      autoStartService: app.autoStartService,
+      groupName: app.groupName,
+      isDefault: app.isDefault,
+      extraInfoJson: app.extraInfoJson,
+    );
+    _store.save(installed);
   }
 
-  Future<void> setDefaultPhp(String appId) async {
-    isar.write((_) {
-      // 1. Find the target app
-      final target = isar.installedApps.where().appIdEqualTo(appId).findFirst();
-      if (target == null) return;
+  Future<void> setDefaultPhp(String appId) async => _store.setDefaultPhp(appId);
 
-      // 2. Unset all other apps in the same group (e.g., PHP versions)
-      if (target.groupName != null) {
-        final groupApps = isar.installedApps
-            .where()
-            .groupNameEqualTo(target.groupName)
-            .findAll();
-        for (final app in groupApps) {
-          if (app.appId != appId && app.isDefault) {
-            app.isDefault = false;
-            isar.installedApps.put(app);
-          }
-        }
-      }
-
-      // 3. Set target as default
-      target.isDefault = true;
-      isar.installedApps.put(target);
-    });
-  }
-
-  Future<void> delete(String appId) async {
-    isar.write((_) {
-      isar.installedApps.where().appIdEqualTo(appId).deleteAll();
-    });
-  }
+  Future<void> delete(String appId) async => _store.delete(appId);
 
   Future<void> updateAppListFromUrl(String url) async {
     if (!isSecureCatalogUrl(url)) {

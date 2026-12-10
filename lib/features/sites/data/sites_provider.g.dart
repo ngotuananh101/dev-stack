@@ -33,7 +33,7 @@ final class SitesProvider
   Sites create() => Sites();
 }
 
-String _$sitesHash() => r'd856dedd4d2d0dad82dea8277326604eb1572580';
+String _$sitesHash() => r'c5175e74896d5f0ba0c7f13bbfe8db99e1b41414';
 
 abstract class _$Sites extends $AsyncNotifier<List<SiteModel>> {
   FutureOr<List<SiteModel>> build();

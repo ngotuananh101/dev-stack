@@ -1,14 +1,7 @@
 import 'dart:convert';
 
-import 'package:isar_plus/isar_plus.dart';
-
-part 'supervisor_program.g.dart';
-
-@collection
 class SupervisorProgram {
-  int id = 0; // Primary key. Set via collection.autoIncrement() on insert.
-
-  @Index(unique: true)
+  int id = 0; // Zero denotes a new record.
   late String name;
 
   late String command; // e.g. "php artisan queue:work"

@@ -31,13 +31,19 @@ void main() {
 
       expect(info.buildTimeLabel, '2026-11-10T07:12:44Z');
       expect(info.shaLabel, '0ca2be6 (main, clean)');
-      expect(info.frameworkLabel('Linux'), 'Flutter 3.47.9 (Linux) rev c197ca5199');
+      expect(
+        info.frameworkLabel('Linux'),
+        'Flutter 3.47.9 (Linux) rev c197ca5199',
+      );
       expect(info.engineLabel, 'Flutter Engine rev 89c39edfdf (2026-10-27)');
       expect(info.isReleaseBuild, isTrue);
     });
 
     test('a dirty worktree is called out', () {
-      final info = BuildInfo.fromValues({..._fullBuildInfo, 'BUILD_DIRTY': 'true'});
+      final info = BuildInfo.fromValues({
+        ..._fullBuildInfo,
+        'BUILD_DIRTY': 'true',
+      });
 
       expect(info.shaLabel, '0ca2be6 (main, dirty)');
     });
@@ -57,7 +63,10 @@ void main() {
     });
 
     test('a sha without a branch and a clean tree omits the branch name', () {
-      final info = BuildInfo.fromValues({'BUILD_SHA': '0ca2be6', 'BUILD_DIRTY': 'false'});
+      final info = BuildInfo.fromValues({
+        'BUILD_SHA': '0ca2be6',
+        'BUILD_DIRTY': 'false',
+      });
 
       expect(info.shaLabel, '0ca2be6 (unknown, clean)');
     });
@@ -66,7 +75,9 @@ void main() {
   group('SystemInfoState.resolveAppPath', () {
     test('uses the directory holding the native executable', () {
       expect(
-        SystemInfoState.resolveAppPath(resolvedExecutable: '/opt/dev-stack/dev_stack'),
+        SystemInfoState.resolveAppPath(
+          resolvedExecutable: '/opt/dev-stack/dev_stack',
+        ),
         '/opt/dev-stack',
       );
     });
@@ -99,7 +110,7 @@ void main() {
       appVersion: '1.2.0+3',
       frameworkVersion: buildInfo.frameworkLabel('Linux'),
       dartVersion: '3.13.7',
-      databaseVersion: 'isar_plus 1.3.9',
+      databaseVersion: 'SQLite 3.50.0',
       engineVersion: buildInfo.engineLabel,
       appPath: '/opt/dev-stack',
       userDataPath: '/home/anhnt/.ponta',
@@ -107,21 +118,36 @@ void main() {
     );
 
     test('renders a packaged build with its timestamp and commit', () {
-      final text = sample(BuildInfo.fromValues(_fullBuildInfo)).toFormattedString();
+      final text = sample(BuildInfo.fromValues(_fullBuildInfo))
+          .toFormattedString();
 
       expect(text, contains('[BUILD]'));
       expect(text, contains('Build Time          : 2026-11-10T07:12:44Z'));
       expect(text, contains('Build SHA           : 0ca2be6 (main, clean)'));
-      expect(text, contains('Framework           : Flutter 3.47.9 (Linux) rev c197ca5199'));
-      expect(text, contains('Database            : isar_plus 1.3.9'));
-      expect(text, contains('Engine              : Flutter Engine rev 89c39edfdf (2026-10-27)'));
+      expect(
+        text,
+        contains('Framework           : Flutter 3.47.9 (Linux) rev c197ca5199'),
+      );
+      expect(text, contains('Database            : SQLite 3.50.0'));
+      expect(
+        text,
+        contains(
+          'Engine              : Flutter Engine rev 89c39edfdf (2026-10-27)',
+        ),
+      );
     });
 
     test('renders a development build without pretending to have metadata', () {
       final text = sample(BuildInfo.fromValues(const {})).toFormattedString();
 
-      expect(text, contains('Build Time          : not set (development build)'));
-      expect(text, contains('Build SHA           : not set (development build)'));
+      expect(
+        text,
+        contains('Build Time          : not set (development build)'),
+      );
+      expect(
+        text,
+        contains('Build SHA           : not set (development build)'),
+      );
       expect(text, isNot(contains('Chromium')));
     });
   });

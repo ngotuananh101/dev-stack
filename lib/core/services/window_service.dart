@@ -91,8 +91,10 @@ class WindowService extends _$WindowService {
     if (Platform.isWindows || Platform.isLinux) {
       ref.listen(
         settingsProvider.select((state) => state.value?.autoStartWithWindows),
-        (_, enabled) {
-          if (enabled != null) unawaited(_syncAutoStart());
+        (previous, enabled) {
+          if (shouldSyncLaunchAtLogin(previous, enabled)) {
+            unawaited(_syncAutoStart());
+          }
         },
         fireImmediately: true,
       );

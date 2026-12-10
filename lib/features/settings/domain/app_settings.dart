@@ -1,8 +1,3 @@
-import 'package:isar_plus/isar_plus.dart';
-
-part 'app_settings.g.dart';
-
-@collection
 class AppSettings {
   // Single-row table: every settings record intentionally reuses id 0.
   int id = 0;

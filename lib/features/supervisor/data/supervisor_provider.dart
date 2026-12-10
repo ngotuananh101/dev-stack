@@ -1,24 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:isar_plus/isar_plus.dart';
 
-import '../../../core/database/isar_provider.dart';
+import '../../../core/database/app_database_provider.dart';
+import 'sqlite_supervisor_store.dart';
 import '../domain/supervisor_program.dart';
 import 'supervisor_manager.dart';
 
-/// Live list of supervised programs, watched straight from Isar.
-final supervisorProgramsProvider = StreamProvider<List<SupervisorProgram>>((
-  ref,
-) async* {
-  final isarAsync = ref.watch(isarProvider);
-  final isar = isarAsync.value;
-  if (isar == null) {
-    yield const <SupervisorProgram>[];
-    return;
-  }
-  yield* isar.supervisorPrograms.where().watch(fireImmediately: true);
-});
+/// Committed configurations, including the initial snapshot.
+final supervisorProgramsProvider = StreamProvider<List<SupervisorProgram>>(
+  (ref) => SqliteSupervisorStore(ref.watch(appDatabaseProvider)).watch(),
+);
 
 /// Live status per program id, following the manager's broadcast stream.
 final supervisorStatusProvider =
@@ -50,34 +42,22 @@ class SupervisorStatusNotifier extends Notifier<Map<int, SupervisorStatus>> {
       state[programId] ?? _manager.statusOf(programId);
 }
 
-/// Persists programs to Isar, allocating a fresh id for new records (Isar Plus
-/// treats `id == 0` as a real key, not an auto-increment sentinel).
+/// Saves a configuration and exposes the assigned ID to form callers.
 class SupervisorProgramsRepository {
-  final Isar isar;
-  SupervisorProgramsRepository(this.isar);
+  final SqliteSupervisorStore _store;
+  SupervisorProgramsRepository(this._store);
 
-  static bool isNew(SupervisorProgram program) => program.id == 0;
+  static bool isNew(SupervisorProgram row) => row.id == 0;
 
-  Future<void> save(SupervisorProgram program) async {
-    isar.write((_) {
-      if (program.id == 0) {
-        program.id = isar.supervisorPrograms.autoIncrement();
-      }
-      isar.supervisorPrograms.put(program);
-    });
+  Future<void> save(SupervisorProgram row) async {
+    row.id = _store.save(row).id;
   }
 
-  Future<void> delete(int id) async {
-    isar.write((_) => isar.supervisorPrograms.delete(id));
-  }
+  Future<void> delete(int id) async => _store.delete(id);
 }
 
-final supervisorRepositoryProvider = Provider<SupervisorProgramsRepository>((
-  ref,
-) {
-  final isar = ref.watch(isarProvider).value;
-  if (isar == null) {
-    throw StateError('Isar is not open yet');
-  }
-  return SupervisorProgramsRepository(isar);
-});
+final supervisorRepositoryProvider = Provider<SupervisorProgramsRepository>(
+  (ref) => SupervisorProgramsRepository(
+    SqliteSupervisorStore(ref.watch(appDatabaseProvider)),
+  ),
+);

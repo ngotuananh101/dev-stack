@@ -83,6 +83,31 @@ jobs:
       - name: Build Windows Release
         run: flutter build windows --release --dart-define-from-file=.dart_tool/build_info.json
 
+      - name: Verify bundled SQLite on Windows
+        shell: pwsh
+        run: |
+          $bundle = Resolve-Path "build/windows/x64/runner/Release"
+          if (!(Get-ChildItem $bundle -Recurse -File -Filter '*sqlite3*.dll')) {
+            throw 'Bundled SQLite native asset is missing'
+          }
+          if (Get-ChildItem $bundle -Recurse -File | Where-Object { $_.Name -match 'isar' }) {
+            throw 'Unexpected legacy database native asset'
+          }
+          $profile = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
+          try {
+            $process = Start-Process -FilePath "$bundle/dev_stack.exe" `
+              -ArgumentList @('--sqlite-smoke-test', "`"$profile`"") -PassThru
+            if (!$process.WaitForExit(60000)) {
+              $process.Kill()
+              throw 'SQLite smoke check timed out'
+            }
+            if ($process.ExitCode -ne 0 -or !(Test-Path "$profile/sqlite-smoke-ok")) {
+              throw 'SQLite smoke check failed'
+            }
+          } finally {
+            if (Test-Path $profile) { Remove-Item -Recurse -Force $profile }
+          }
+
       - name: Package Windows Portable (.zip)
         if: ${{ github.event.inputs.build_windows_portable == 'true' || github.event.inputs.build_windows_portable == true }}
         shell: pwsh
@@ -163,7 +188,9 @@ jobs:
             file \
             zip \
             ruby-dev \
-            rpm
+            rpm \
+            xvfb \
+            xauth
 
       - name: Setup Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
@@ -186,6 +213,23 @@ jobs:
 
       - name: Build Linux Release
         run: flutter build linux --release --dart-define-from-file=.dart_tool/build_info.json
+
+      - name: Verify bundled SQLite on Linux
+        run: |
+          BUNDLE_DIR="$PWD/build/linux/x64/release/bundle"
+          test -f "$BUNDLE_DIR/lib/libsqlite3.so"
+          if find "$BUNDLE_DIR" -type f -iname '*isar*' | grep -q .; then
+            printf '%s\n' 'Unexpected legacy database native asset' >&2
+            exit 1
+          fi
+          PROFILE=$(mktemp -d)
+          trap 'rm -rf "$PROFILE"' EXIT
+          mkdir -p "$PROFILE/home" "$PROFILE/data" "$PROFILE/cache"
+          env -u DBUS_SESSION_BUS_ADDRESS HOME="$PROFILE/home" \
+            XDG_DATA_HOME="$PROFILE/data" XDG_CACHE_HOME="$PROFILE/cache" \
+            timeout 60s xvfb-run -a "$BUNDLE_DIR/dev_stack" \
+              --sqlite-smoke-test "$PROFILE/database"
+          test -f "$PROFILE/database/sqlite-smoke-ok"
 
       - name: Setup Linux package staging directory
         if: ${{ github.event.inputs.build_linux_appimage == 'true' || github.event.inputs.build_linux_appimage == true || github.event.inputs.build_linux_deb == 'true' || github.event.inputs.build_linux_deb == true || github.event.inputs.build_linux_rpm == 'true' || github.event.inputs.build_linux_rpm == true }}

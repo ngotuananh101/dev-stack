@@ -33,7 +33,7 @@ final class DatabasesProvider
   Databases create() => Databases();
 }
 
-String _$databasesHash() => r'6447bf8686b21dda422353f6f50b968478c912d1';
+String _$databasesHash() => r'7550bca93e963c85bb6d3422202c6fdb1e72096e';
 
 abstract class _$Databases extends $AsyncNotifier<List<DatabaseRecord>> {
   FutureOr<List<DatabaseRecord>> build();

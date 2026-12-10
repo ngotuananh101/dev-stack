@@ -1,14 +1,7 @@
-import 'package:isar_plus/isar_plus.dart';
-
-part 'tunnel_model.g.dart';
-
-@collection
 class TunnelModel {
-  int id = 0; // Primary key. Set via collection.autoIncrement() on insert.
+  int id = 0; // Zero denotes a new record.
 
   late String name;
-
-  @Index()
   late String provider; // 'cloudflare' | 'ngrok'
 
   late String targetType; // 'site' | 'port'
@@ -25,7 +18,7 @@ class TunnelModel {
   DateTime? lastActiveAt;
 
   TunnelModel({
-    this.id = 0, // Set to collection.autoIncrement() on insert.
+    this.id = 0,
     required this.name,
     this.provider = 'cloudflare',
     this.targetType = 'site',

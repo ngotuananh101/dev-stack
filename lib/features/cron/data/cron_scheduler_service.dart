@@ -2,9 +2,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:isar_plus/isar_plus.dart';
 
-import '../../../core/database/isar_provider.dart';
+import '../../../core/database/app_database_provider.dart';
+import 'sqlite_cron_store.dart';
 import '../../../core/services/background_process.dart';
 import '../domain/cron_expression.dart';
 import '../domain/cron_job.dart';
@@ -37,11 +37,8 @@ typedef CronJobLoader = Future<List<CronJob>> Function();
 typedef CronJobUpdater = Future<void> Function(CronJob job);
 
 final cronSchedulerProvider = Provider<CronSchedulerService>((ref) {
-  // Late-bound Isar for the same reason as supervisorManagerProvider: the DB
-  // opens asynchronously, and a `watch` here would rebuild (and stop) the
-  // scheduler the moment it lands.
   final service = CronSchedulerService(
-    isarResolver: () => ref.read(isarProvider).value,
+    store: SqliteCronStore(ref.watch(appDatabaseProvider)),
   );
   ref.onDispose(() => service.dispose());
   return service;
@@ -62,7 +59,7 @@ class CronSchedulerService {
   final CronClock _clock;
   final CronJobLoader _loadJobs;
   final CronJobUpdater _updateJob;
-  final Isar? Function() _isarResolver;
+  final SqliteCronStore? _store;
   final Duration interval;
 
   /// Maximum run records retained per job (RAM only).
@@ -79,23 +76,17 @@ class CronSchedulerService {
   bool _ticking = false;
   bool _disposed = false;
 
-  /// [isar] pins a fixed database (tests); [isarResolver] resolves one lazily
-  /// (production), so a scheduler created before the async open still sees it.
   CronSchedulerService({
     CronRunner? runner,
     CronClock? clock,
     CronJobLoader? loadJobs,
     CronJobUpdater? updateJob,
-    Isar? isar,
-    Isar? Function()? isarResolver,
+    this._store,
     this.interval = const Duration(seconds: 30),
   }) : _runner = runner ?? _defaultRunner,
        _clock = clock ?? DateTime.now,
        _loadJobs = loadJobs ?? (() async => const <CronJob>[]),
-       _updateJob = updateJob ?? ((_) async {}),
-       _isarResolver = isarResolver ?? (isar != null ? () => isar : () => null);
-
-  Isar? get _isar => _isarResolver();
+       _updateJob = updateJob ?? ((_) async {});
 
   Stream<int> get statusStream => _statusController.stream;
 
@@ -149,18 +140,9 @@ class CronSchedulerService {
     _timer = null;
   }
 
-  /// Loads the current jobs, from Isar when configured, else from the injected
-  /// loader.
-  Future<List<CronJob>> _jobs() async {
-    final isar = _isar;
-    if (isar != null) return isar.cronJobs.where().findAll();
-    return _loadJobs();
-  }
+  Future<List<CronJob>> _jobs() async => _store?.list() ?? await _loadJobs();
 
-  /// Persists run metadata. For Isar, atomically reads the current record and
-  /// updates only run fields on an existing row, preserving edits and never
-  /// resurrecting a deleted job. For the injected updater path, the snapshot is
-  /// forwarded as-is for interface compatibility.
+  /// Writes only run metadata, not the configuration snapshot used to run.
   Future<bool> _persistRunState(
     CronJob job, {
     DateTime? lastRunAt,
@@ -172,17 +154,14 @@ class CronSchedulerService {
     if (lastStatus != null) job.lastStatus = lastStatus;
     if (setExitCode) job.lastExitCode = lastExitCode;
 
-    final isar = _isar;
-    if (isar != null) {
-      return isar.write((_) {
-        final current = isar.cronJobs.get(job.id);
-        if (current == null) return false;
-        if (lastRunAt != null) current.lastRunAt = lastRunAt;
-        if (lastStatus != null) current.lastStatus = lastStatus;
-        if (setExitCode) current.lastExitCode = lastExitCode;
-        isar.cronJobs.put(current);
-        return true;
-      });
+    final store = _store;
+    if (store != null) {
+      return store.updateRunSummary(
+        job.id,
+        at: job.lastRunAt!,
+        status: job.lastStatus!,
+        exitCode: job.lastExitCode,
+      );
     }
     await _updateJob(job);
     return true;

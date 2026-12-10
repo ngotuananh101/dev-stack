@@ -144,7 +144,7 @@
    flutter pub get
    ```
 
-3. **Generate code bindings (Isar & Riverpod Generators)** *(required when modifying models or providers)*:
+3. **Generate Riverpod bindings** *(required when modifying annotated providers; domain models do not need code generation)*:
    ```bash
    dart run build_runner build --delete-conflicting-outputs
    ```
@@ -158,6 +158,14 @@
      ```bash
      flutter run -d linux
      ```
+
+### SQLite storage and breaking upgrade
+
+Internal metadata lives in `devstack.sqlite3` in the platform Application Support directory, independently of the configured runtime `baseDir`. The app bundles SQLite through `package:sqlite3` native assets; no host SQLite installation is required.
+
+**Upgrading from an Isar-based build starts with empty metadata.** Only default Settings are created. Existing app/site/database/tunnel/cron/supervisor registrations are not imported, and a previously customized `baseDir` is not recovered: the default is `~/.ponta` on Linux or `C:\Ponta` on Windows. Legacy database files, vault keys, projects, installed runtimes, and external database data are not read, moved, or deleted by this cutover. Reconfigure and re-register explicitly; an empty list does not mean the external data was deleted. There is no export/import helper or downgrade synchronization. See [the upgrade notes](docs/releases/sqlite-cutover.md).
+
+For packaged verification in a disposable runner only, run the packaged executable with `--sqlite-smoke-test <empty-temporary-directory>`. This bypasses normal Dart startup, desktop integration and managed services, checks fresh and inert legacy profiles, writes/reopens SQLite, and exits with a `sqlite-smoke-ok` marker on success. A nonempty target is rejected. The native desktop runner still requires its platform runtime/display; do not use a real user profile. Inspect the package for the bundled SQLite native asset and absence of Isar as well. Until Windows Inno Setup and all Linux formats have been exercised in isolated environments, distribution verification is incomplete.
 
 ### Packaging
 
@@ -194,7 +202,7 @@ The codebase follows **Clean Architecture** principles and leverages **Riverpod*
 lib/
 ├── core/
 │   ├── config/             # Config Builders (Nginx, Caddy, Apache) & AppConfig
-│   ├── database/           # Isar Singleton Provider & Concurrency Mutex Lock
+│   ├── database/           # SQLite Owner, Versioned Schema & Bootstrap
 │   ├── security/           # LocalSecretVault (HMAC-SHA256 authenticated encryption)
 │   ├── services/           # SSL, Path, Process, Logging, Window/Tray, Distro Resolver
 │   └── theme/              # Typography, Colors, Themes
@@ -217,7 +225,7 @@ lib/
 - **Strategy & Pipeline Pattern**: Decomposed `AppInstallerService.install()` into modular phases: download ➔ SHA-256 verification ➔ archive extraction ➔ manifest validation ➔ database configuration ➔ runtime configuration ➔ webserver integration.
 - **Manifest-Validated Bundles**: `PhpRuntimeBundle` (and the shared `runtime_bundle.dart` reader) resolve every launcher, INI and extension path from `manifest.json`, rejecting absolute paths, `..` segments, symlink escapes and checksum mismatches before a single process is started.
 - **Driver Pattern**: Pluggable `TunnelDriver` architecture (`CloudflareDriver`, `NgrokDriver`) decoupling protocol-specific tunneling logic, Web Inspector, and status monitoring from UI and state management.
-- **Single-Flight / Async Mutex Pattern**: Concurrency lock using `Completer<Isar>` in `IsarInstance.getInstance()` to eliminate race conditions and file lock contentions during application boot.
+- **Single-Flight Bootstrap & Transactional Storage**: `DatabaseBootstrap.open()` shares one initialization future and connection. Feature-local SQLite stores use bound parameters, explicit transactions, and post-commit list snapshots. Startup applies persisted settings before mounting normal consumers and offers retry rather than resetting a database that cannot be opened.
 - **Injectable Side Effects**: Privileged flows (`SslService.ensureCertutil`, `initializeRootCA`, hosts writes, process kills) take their runner and prompt as parameters, so the behaviour — including declined prompts and exit codes — is tested without touching the machine.
 
 ---

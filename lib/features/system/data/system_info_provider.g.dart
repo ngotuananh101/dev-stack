@@ -33,7 +33,7 @@ final class SystemInfoStateProvider
   SystemInfoState create() => SystemInfoState();
 }
 
-String _$systemInfoStateHash() => r'a9b8c42e2a5b6dca184ea11728b7fb809e5f1d1d';
+String _$systemInfoStateHash() => r'9860b64355ed9bde4a5b8977c31dbf879e2a9ef8';
 
 abstract class _$SystemInfoState extends $AsyncNotifier<SystemInfo> {
   FutureOr<SystemInfo> build();

@@ -1,3 +1,5 @@
+import 'package:dev_stack/core/database/app_database.dart';
+import 'package:dev_stack/core/database/app_database_provider.dart';
 import 'package:dev_stack/features/apps/data/apps_provider.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
 import 'package:dev_stack/features/apps/presentation/widgets/app_settings_modal.dart';
@@ -27,6 +29,9 @@ class _StaticAppsNotifier extends Apps {
 }
 
 void main() {
+  late AppDatabase db;
+  setUp(() => db = AppDatabase.openInMemory(defaultBaseDir: '/fixture'));
+  tearDown(() => db.close());
   setUp(() {
     TestWidgetsFlutterBinding.ensureInitialized();
   });
@@ -38,7 +43,10 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [appsProvider.overrideWith(() => _StaticAppsNotifier([]))],
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            appsProvider.overrideWith(() => _StaticAppsNotifier([])),
+          ],
           child: const MaterialApp(home: Scaffold(body: AddSiteModal())),
         ),
       );
@@ -66,7 +74,10 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [appsProvider.overrideWith(() => _StaticAppsNotifier([]))],
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            appsProvider.overrideWith(() => _StaticAppsNotifier([])),
+          ],
           child: MaterialApp(
             home: Scaffold(
               body: EditSiteModal(site: site, onClose: () {}),
@@ -96,7 +107,10 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [appsProvider.overrideWith(() => _StaticAppsNotifier([]))],
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            appsProvider.overrideWith(() => _StaticAppsNotifier([])),
+          ],
           child: MaterialApp(
             home: Scaffold(
               body: AppSettingsModal(app: app, onClose: () {}),
@@ -127,7 +141,10 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [appsProvider.overrideWith(() => _StaticAppsNotifier([]))],
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            appsProvider.overrideWith(() => _StaticAppsNotifier([])),
+          ],
           child: MaterialApp(
             home: Scaffold(
               body: PyenvManageModal(app: app, onClose: () {}),
@@ -158,7 +175,10 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [appsProvider.overrideWith(() => _StaticAppsNotifier([]))],
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            appsProvider.overrideWith(() => _StaticAppsNotifier([])),
+          ],
           child: MaterialApp(
             home: Scaffold(
               body: AddDatabaseModal(engine: engine, onClose: () {}),
@@ -188,7 +208,10 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [appsProvider.overrideWith(() => _StaticAppsNotifier([]))],
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            appsProvider.overrideWith(() => _StaticAppsNotifier([])),
+          ],
           child: MaterialApp(
             home: Scaffold(
               body: AddRedisKeyModal(
@@ -217,7 +240,10 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [appsProvider.overrideWith(() => _StaticAppsNotifier([]))],
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            appsProvider.overrideWith(() => _StaticAppsNotifier([])),
+          ],
           child: const MaterialApp(home: Scaffold(body: CreateTunnelModal())),
         ),
       );
@@ -266,7 +292,10 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [appsProvider.overrideWith(() => _StaticAppsNotifier([]))],
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            appsProvider.overrideWith(() => _StaticAppsNotifier([])),
+          ],
           child: MaterialApp(
             home: Scaffold(body: SiteTunnelDialog(site: site)),
           ),

@@ -1,21 +1,16 @@
 import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:isar_plus/isar_plus.dart';
-import '../../../core/database/isar_provider.dart';
+
+import '../../../core/database/app_database_provider.dart';
+import 'sqlite_tunnels_store.dart';
 import '../domain/tunnel_model.dart';
 import '../domain/tunnel_session.dart';
 import 'tunnel_manager_service.dart';
 
-final tunnelsStreamProvider = StreamProvider<List<TunnelModel>>((ref) async* {
-  final isarAsync = ref.watch(isarProvider);
-  final isar = isarAsync.value;
-  if (isar == null) {
-    yield [];
-    return;
-  }
-
-  yield* isar.tunnelModels.where().watch(fireImmediately: true);
-});
+final tunnelsStreamProvider = StreamProvider<List<TunnelModel>>(
+  (ref) => SqliteTunnelsStore(ref.watch(appDatabaseProvider)).watch(),
+);
 
 final tunnelSessionsProvider =
     NotifierProvider<TunnelSessionsNotifier, Map<int, TunnelSession>>(

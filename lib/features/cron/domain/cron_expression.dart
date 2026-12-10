@@ -1,7 +1,7 @@
 /// A parsed 5-field cron expression (minute hour day-of-month month
 /// day-of-week), with support for `*`, `,`, `-`, `/` and the `@` presets.
 ///
-/// Pure Dart — no Isar, no timers, no processes — so it can be unit-tested
+/// Pure Dart — no storage, no timers, no processes — so it can be unit-tested
 /// exhaustively. Field lists are stored sorted and de-duplicated.
 class CronExpression {
   final List<int> minutes;

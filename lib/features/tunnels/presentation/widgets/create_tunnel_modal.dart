@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_size.dart';
 import '../../../../shared/widgets/app_button.dart';
@@ -71,9 +72,7 @@ class _CreateTunnelModalState extends ConsumerState<CreateTunnelModal> {
 
     final isEditing = widget.initialTunnel != null;
     final tunnel = TunnelModel(
-      id: isEditing
-          ? widget.initialTunnel!.id
-          : 0, // isar_plus: 0 signals auto-increment
+      id: isEditing ? widget.initialTunnel!.id : 0,
       name: _nameController.text.trim(),
       provider: _provider,
       targetType: _targetType,

@@ -1,8 +1,6 @@
-import 'package:isar_plus/isar_plus.dart';
-
 import '../../../core/services/log_service.dart';
-import '../domain/site_model.dart';
 import 'cli_process_manager.dart';
+import 'sqlite_sites_store.dart';
 
 /// Starts every persisted CLI site whose `autoStart` flag is set.
 ///
@@ -21,15 +19,13 @@ import 'cli_process_manager.dart';
 /// logged and skipped: one broken record must not stop the others, and nothing
 /// here may crash startup.
 Future<void> startAutoStartCliSites({
-  required Isar isar,
+  required SqliteSitesStore store,
   required CliProcessManager manager,
   required LogService logger,
 }) async {
-  final sites = isar.siteModels.where().autoStartEqualTo(true).findAll();
+  final sites = store.listAutoStartCli();
 
   for (final site in sites) {
-    if (site.siteType != 'cli') continue;
-
     if (site.command == null || site.command!.trim().isEmpty) {
       await logger.warning(
         'Skipping auto-start for ${site.domain}: no start command',

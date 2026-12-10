@@ -46,7 +46,7 @@ final class AppsRepositoryProvider
   }
 }
 
-String _$appsRepositoryHash() => r'cf51f07648ee18ce26cf8c9d3b5b40349421ca69';
+String _$appsRepositoryHash() => r'b3b95e4329cc57b35d1025a4e5ed94b36d1a4c3b';
 
 @ProviderFor(Apps)
 final appsProvider = AppsProvider._();
@@ -71,7 +71,7 @@ final class AppsProvider extends $AsyncNotifierProvider<Apps, List<AppModel>> {
   Apps create() => Apps();
 }
 
-String _$appsHash() => r'8539616555d3a4d51701772e0f77a2153a1d215b';
+String _$appsHash() => r'b5d7ee1e3bf771022c76f3abf3618fb0766aa691';
 
 abstract class _$Apps extends $AsyncNotifier<List<AppModel>> {
   FutureOr<List<AppModel>> build();

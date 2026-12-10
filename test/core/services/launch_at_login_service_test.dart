@@ -37,6 +37,19 @@ void main() {
   const appName = 'dev_stack';
   const executable = '/opt/Dev Stack.AppImage';
 
+  test('a first settings read never rewrites the OS registration', () {
+    // After the storage cutover the fresh default is false; syncing it would
+    // remove a registration the user enabled in an earlier version.
+    expect(shouldSyncLaunchAtLogin(null, false), isFalse);
+    expect(shouldSyncLaunchAtLogin(null, true), isFalse);
+  });
+
+  test('a user toggle still synchronizes the OS registration', () {
+    expect(shouldSyncLaunchAtLogin(false, true), isTrue);
+    expect(shouldSyncLaunchAtLogin(true, false), isTrue);
+    expect(shouldSyncLaunchAtLogin(true, true), isFalse);
+  });
+
   test('enables minimized startup under the existing registration name', () {
     final registration = _TestRegistration();
     syncLaunchAtLogin(

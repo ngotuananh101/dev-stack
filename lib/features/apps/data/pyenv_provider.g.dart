@@ -32,7 +32,7 @@ final class PyenvProvider extends $AsyncNotifierProvider<Pyenv, PyenvState> {
   Pyenv create() => Pyenv();
 }
 
-String _$pyenvHash() => r'0a9ea730425c9d04c9bdbd336ac3158c040c44ff';
+String _$pyenvHash() => r'ff6d7168a6fe08b34444693a6cc79a8cb1707860';
 
 abstract class _$Pyenv extends $AsyncNotifier<PyenvState> {
   FutureOr<PyenvState> build();

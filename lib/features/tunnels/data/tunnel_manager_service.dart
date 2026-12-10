@@ -4,16 +4,16 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:isar_plus/isar_plus.dart';
 import 'package:dio/dio.dart';
 
 import '../../../core/services/background_process.dart';
 import '../../../core/services/log_service.dart';
-import '../../../core/database/isar_provider.dart';
+import '../../../core/database/app_database_provider.dart';
+import 'sqlite_tunnels_store.dart';
+import '../../settings/data/sqlite_settings_store.dart';
 import '../domain/tunnel_model.dart';
 import '../domain/tunnel_session.dart';
 import '../domain/tunnel_driver.dart';
-import '../../../features/settings/domain/app_settings.dart';
 import 'drivers/cloudflare_driver.dart';
 import 'drivers/ngrok_driver.dart';
 import 'tunnel_downloader_service.dart';
@@ -41,13 +41,13 @@ class FakeManagedProcess {
 final tunnelManagerServiceProvider = Provider<TunnelManagerService>((ref) {
   final downloader = ref.read(tunnelDownloaderServiceProvider);
   final logger = ref.read(logServiceProvider);
-  final isarAsync = ref.read(isarProvider);
-  final isar = isarAsync.value;
+  final db = ref.watch(appDatabaseProvider);
 
   final manager = TunnelManagerService(
     downloader: downloader,
     logger: logger,
-    isar: isar,
+    store: SqliteTunnelsStore(db),
+    settings: SqliteSettingsStore(db),
   );
 
   ref.onDispose(() => unawaited(manager.dispose()));
@@ -57,7 +57,8 @@ final tunnelManagerServiceProvider = Provider<TunnelManagerService>((ref) {
 class TunnelManagerService {
   final TunnelDownloaderService _downloader;
   final LogService? _logger;
-  final Isar? _isar;
+  final SqliteTunnelsStore? _store;
+  final SqliteSettingsStore? _settings;
   final Map<String, TunnelDriver> _drivers;
   final ProcessStarter _startProcess;
   late final ProcessStopper _stopProcess;
@@ -82,7 +83,8 @@ class TunnelManagerService {
   TunnelManagerService({
     TunnelDownloaderService? downloader,
     this._logger,
-    this._isar,
+    this._store,
+    this._settings,
     Map<String, TunnelDriver>? drivers,
     ProcessStarter? startProcessFn,
     ProcessStopper? stopProcessFn,
@@ -144,14 +146,13 @@ class TunnelManagerService {
 
     // Resolve default token from settings if not provided and tunnel has none.
     String? resolvedDefaultToken = defaultToken;
-    final isar = _isar;
     if (tunnel.authToken == null || tunnel.authToken!.trim().isEmpty) {
-      if (resolvedDefaultToken == null && isar != null) {
-        final settings = isar.appSettings.where().findFirst();
+      if (resolvedDefaultToken == null && _settings != null) {
+        final settings = _settings.read();
         if (tunnel.provider.toLowerCase() == 'ngrok') {
-          resolvedDefaultToken = settings?.ngrokDefaultToken;
+          resolvedDefaultToken = settings.ngrokDefaultToken;
         } else if (tunnel.provider.toLowerCase() == 'cloudflare') {
-          resolvedDefaultToken = settings?.cloudflareDefaultToken;
+          resolvedDefaultToken = settings.cloudflareDefaultToken;
         }
       }
     }
@@ -445,29 +446,14 @@ class TunnelManagerService {
   }
 
   Future<TunnelModel> saveTunnel(TunnelModel tunnel) async {
-    final isar = _isar;
-    if (isar != null) {
-      isar.write((_) {
-        // isar_plus: 0 is not an auto-increment sentinel. If this tunnel was
-        // constructed without an id (defaulting to 0), allocate a fresh id so
-        // it doesn't overwrite other tunnels.
-        if (tunnel.id == 0) {
-          tunnel.id = isar.tunnelModels.autoIncrement();
-        }
-        isar.tunnelModels.put(tunnel);
-      });
-    }
-    return tunnel;
+    final saved = _store?.save(tunnel);
+    if (saved != null) tunnel.id = saved.id;
+    return saved ?? tunnel;
   }
 
   Future<void> deleteTunnel(int id) async {
     await stopTunnel(id);
-    final isar = _isar;
-    if (isar != null) {
-      isar.write((_) {
-        isar.tunnelModels.delete(id);
-      });
-    }
+    _store?.delete(id);
     _sessions.remove(id);
     if (!_disposed) {
       _sessionsController.add(Map.unmodifiable(_sessions));

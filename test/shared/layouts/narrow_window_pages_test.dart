@@ -1,3 +1,5 @@
+import 'package:dev_stack/core/database/app_database.dart';
+import 'package:dev_stack/core/database/app_database_provider.dart';
 import 'package:dev_stack/features/apps/data/apps_provider.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
 import 'package:dev_stack/features/apps/presentation/apps_page.dart';
@@ -24,6 +26,9 @@ class _StaticAppsNotifier extends Apps {
 }
 
 void main() {
+  late AppDatabase db;
+  setUp(() => db = AppDatabase.openInMemory(defaultBaseDir: '/fixture'));
+  tearDown(() => db.close());
   final pages = <String, Widget>{
     'apps': const AppsPage(),
     'sites': const SitesPage(),
@@ -61,6 +66,7 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              appDatabaseProvider.overrideWithValue(db),
               appsProvider.overrideWith(_StaticAppsNotifier.new),
               sidebarCollapsedProvider.overrideWith(
                 () => _StaticSidebar(collapsed: scenario.collapsed),
