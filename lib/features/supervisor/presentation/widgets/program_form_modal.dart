@@ -267,6 +267,7 @@ class _ProgramFormModalState extends ConsumerState<ProgramFormModal> {
                       const SizedBox(height: 18),
                       _label('Working Directory'),
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(
                             child: AppTextField(
@@ -289,6 +290,7 @@ class _ProgramFormModalState extends ConsumerState<ProgramFormModal> {
                           AppButton(
                             label: 'Browse',
                             style: AppButtonStyle.secondary,
+                            height: kMinInteractiveDimension,
                             icon: const Icon(LucideIcons.folderOpen, size: 14),
                             onPressed: _pickDirectory,
                           ),

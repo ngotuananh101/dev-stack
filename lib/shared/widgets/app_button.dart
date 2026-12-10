@@ -14,6 +14,7 @@ class AppButton extends StatelessWidget {
   final AppButtonSize size;
   final Widget? icon;
   final double? width;
+  final double? height;
   final bool isLoading;
   final Color? backgroundColor;
   final Color? textColor;
@@ -26,6 +27,7 @@ class AppButton extends StatelessWidget {
     this.size = AppButtonSize.sm,
     this.icon,
     this.width,
+    this.height,
     this.isLoading = false,
     this.backgroundColor,
     this.textColor,
@@ -64,7 +66,7 @@ class AppButton extends StatelessWidget {
 
     return SizedBox(
       width: width,
-      height: _height,
+      height: height ?? _height,
       child: Material(
         color: _getBackgroundColor(isEnabled),
         borderRadius: BorderRadius.circular(AppRadius.sm),

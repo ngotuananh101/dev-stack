@@ -1,3 +1,4 @@
+import 'package:dev_stack/core/theme/app_theme.dart';
 import 'package:dev_stack/features/apps/data/apps_provider.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
 import 'package:dev_stack/features/apps/presentation/widgets/app_settings_modal.dart';
@@ -19,6 +20,9 @@ import 'package:dev_stack/features/supervisor/presentation/widgets/program_form_
 import 'package:dev_stack/features/tunnels/presentation/widgets/create_tunnel_modal.dart';
 import 'package:dev_stack/features/tunnels/presentation/widgets/tunnel_qr_modal.dart';
 import 'package:dev_stack/features/tunnels/presentation/widgets/tunnel_logs_modal.dart';
+import 'package:dev_stack/shared/widgets/app_button.dart';
+import 'package:dev_stack/shared/widgets/app_text_field.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -86,6 +90,51 @@ void main() {
     'tunnel logs': () =>
         TunnelLogsModal(tunnelName: 'My Tunnel', session: null),
   };
+
+  for (final name in ['add site', 'edit site', 'cron form', 'program form']) {
+    testWidgets('the $name folder button aligns with its directory field', (
+      tester,
+    ) async {
+      setWindow(tester, const Size(1000, 800));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appsProvider.overrideWith(_StaticAppsNotifier.new)],
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: Scaffold(body: modals[name]!()),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final field = find.byWidgetPredicate(
+        (widget) =>
+            widget is AppTextField && widget.prefixIcon == LucideIcons.folder,
+      );
+      final button = find.ancestor(
+        of: find.byIcon(LucideIcons.folderOpen),
+        matching: find.byType(AppButton),
+      );
+      final fieldBefore = tester.getRect(field);
+      final buttonBefore = tester.getRect(button);
+      expect(buttonBefore.height, fieldBefore.height);
+      expect(buttonBefore.top, fieldBefore.top);
+
+      if (name != 'cron form') {
+        final invalidPath = name == 'program form' ? '/dev/null' : '';
+        await tester.enterText(field, invalidPath);
+        final formField = find.descendant(
+          of: field,
+          matching: find.byType(TextFormField),
+        );
+        final state = tester.state<FormFieldState<String>>(formField);
+        expect(state.validate(), isFalse);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(field).height, greaterThan(fieldBefore.height));
+        expect(tester.getRect(button), buttonBefore);
+      }
+    });
+  }
 
   for (final entry in modals.entries) {
     testWidgets('the ${entry.key} modal fits every window width', (

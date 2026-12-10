@@ -348,6 +348,7 @@ class _GeneralTabState extends ConsumerState<_GeneralTab> {
                   if (_siteType != 'proxy') ...[
                     _buildLabel('Root Directory'),
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
                           child: AppTextField(
@@ -361,6 +362,7 @@ class _GeneralTabState extends ConsumerState<_GeneralTab> {
                         const SizedBox(width: 12),
                         AppButton(
                           style: AppButtonStyle.secondary,
+                          height: kMinInteractiveDimension,
                           icon: const Icon(LucideIcons.folderOpen, size: 18),
                           onPressed: _pickDirectory,
                           label: '',

@@ -306,6 +306,7 @@ class _AddSiteModalState extends ConsumerState<AddSiteModal> {
                         if (_siteType != 'proxy') ...[
                           _buildLabel('Root Directory'),
                           Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Expanded(
                                 child: AppTextField(
@@ -327,6 +328,7 @@ class _AddSiteModalState extends ConsumerState<AddSiteModal> {
                               AppButton(
                                 label: '',
                                 style: AppButtonStyle.secondary,
+                                height: kMinInteractiveDimension,
                                 icon: const Icon(
                                   LucideIcons.folderOpen,
                                   size: 18,
