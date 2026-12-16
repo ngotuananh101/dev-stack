@@ -1,72 +1,75 @@
 import 'dart:io';
+
 import 'package:dev_stack/features/apps/domain/app_model.dart';
-import 'package:dev_stack/features/databases/data/databases_provider.dart';
+import 'package:dev_stack/features/databases/domain/database_engine.dart';
+import 'package:dev_stack/features/databases/domain/database_policy.dart';
+import 'package:dev_stack/features/databases/data/database_engine_cli.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  group('Databases.validateIdentifier', () {
+  group('DatabasePolicy.validateIdentifier', () {
     test('accepts portable identifiers', () {
       expect(
-        Databases.validateIdentifier('my_db', field: 'Database name'),
+        DatabasePolicy.validateIdentifier('my_db', field: 'Database name'),
         'my_db',
       );
       expect(
-        Databases.validateIdentifier('shop42', field: 'Username'),
+        DatabasePolicy.validateIdentifier('shop42', field: 'Username'),
         'shop42',
       );
     });
 
     test('rejects injection payloads', () {
       expect(
-        () => Databases.validateIdentifier("x'; DROP DATABASE mysql; --"),
+        () => DatabasePolicy.validateIdentifier("x'; DROP DATABASE mysql; --"),
         throwsA(isA<ArgumentError>()),
       );
       expect(
-        () => Databases.validateIdentifier('alice" --'),
+        () => DatabasePolicy.validateIdentifier('alice" --'),
         throwsA(isA<ArgumentError>()),
       );
       expect(
-        () => Databases.validateIdentifier('a;rm -rf'),
+        () => DatabasePolicy.validateIdentifier('a;rm -rf'),
         throwsA(isA<ArgumentError>()),
       );
       expect(
-        () => Databases.validateIdentifier(''),
+        () => DatabasePolicy.validateIdentifier(''),
         throwsA(isA<ArgumentError>()),
       );
     });
 
     test('rejects identifiers not starting with a letter', () {
       expect(
-        () => Databases.validateIdentifier('1db'),
+        () => DatabasePolicy.validateIdentifier('1db'),
         throwsA(isA<ArgumentError>()),
       );
       expect(
-        () => Databases.validateIdentifier('_db'),
+        () => DatabasePolicy.validateIdentifier('_db'),
         throwsA(isA<ArgumentError>()),
       );
     });
 
     test('rejects overlong identifiers', () {
       expect(
-        () => Databases.validateIdentifier('a' * 64),
+        () => DatabasePolicy.validateIdentifier('a' * 64),
         throwsA(isA<ArgumentError>()),
       );
     });
   });
 
-  group('Databases.escapeSqlPassword', () {
+  group('DatabasePolicy.escapeSqlPassword', () {
     test('escapes single quotes by doubling them', () {
-      expect(Databases.escapeSqlPassword("x'y"), "x''y");
+      expect(DatabasePolicy.escapeSqlPassword("x'y"), "x''y");
     });
 
     test('escapes backslashes to avoid MySQL escape sequences', () {
-      expect(Databases.escapeSqlPassword(r'a\b'), r'a\\b');
+      expect(DatabasePolicy.escapeSqlPassword(r'a\b'), r'a\\b');
     });
 
     test('escapes a quote-termination injection payload', () {
       // A password meant to close the literal and inject a statement.
       final payload = "x'; DROP DATABASE mysql; --";
-      final escaped = Databases.escapeSqlPassword(payload);
+      final escaped = DatabasePolicy.escapeSqlPassword(payload);
       // The single quote that would terminate the literal is now doubled,
       // so the value stays inside the string literal.
       expect(escaped, "x''; DROP DATABASE mysql; --");
@@ -77,9 +80,9 @@ void main() {
     });
   });
 
-  group('Databases.postgresCliArgs', () {
+  group('DatabaseEngineCli.postgresCliArgs', () {
     test('prepends -h /tmp on Linux', () {
-      final args = Databases.postgresCliArgs([
+      final args = DatabaseEngineCli.postgresCliArgs([
         '-U',
         'postgres',
         '-l',
@@ -88,7 +91,7 @@ void main() {
     });
 
     test('preserves arguments as-is on non-Linux', () {
-      final args = Databases.postgresCliArgs([
+      final args = DatabaseEngineCli.postgresCliArgs([
         '-U',
         'postgres',
         '-l',
@@ -97,15 +100,14 @@ void main() {
     });
   });
 
-  group('Databases.readPostgresPassword', () {
+  group('DatabaseEngineCli.readPostgresPassword', () {
     test('reads password from a sibling postgres-password.txt', () async {
       final tmp = await Directory.systemTemp.createTemp('pg-pw-');
       final binDir = Directory('${tmp.path}/install/bin')
         ..createSync(recursive: true);
       final cliPath = '${binDir.path}/psql';
-      File(
-        '${tmp.path}/install/postgres-password.txt',
-      ).writeAsStringSync('s3cr3t\n');
+      File('${tmp.path}/install/postgres-password.txt')
+          .writeAsStringSync('s3cr3t\n');
 
       final app = AppModel(
         appId: 'postgresql',
@@ -113,7 +115,10 @@ void main() {
         categories: ['database'],
         installedVersion: '16.4',
       );
-      final pwd = await Databases.readPostgresPassword(cliPath, app);
+      final pwd = await DatabaseEngineCli.readPostgresPassword(
+        cliPath,
+        DatabaseTarget(app),
+      );
       expect(pwd, 's3cr3t');
       await tmp.delete(recursive: true);
     });
@@ -127,7 +132,10 @@ void main() {
         categories: ['database'],
         installedVersion: '16.4',
       );
-      final pwd = await Databases.readPostgresPassword(cliPath, app);
+      final pwd = await DatabaseEngineCli.readPostgresPassword(
+        cliPath,
+        DatabaseTarget(app),
+      );
       expect(pwd, '');
       await tmp.delete(recursive: true);
     });

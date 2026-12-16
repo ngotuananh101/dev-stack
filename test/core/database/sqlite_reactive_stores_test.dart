@@ -5,6 +5,7 @@ import 'package:dev_stack/features/supervisor/data/sqlite_supervisor_store.dart'
 import 'package:dev_stack/features/supervisor/domain/supervisor_program.dart';
 import 'package:dev_stack/features/tunnels/data/sqlite_tunnels_store.dart';
 import 'package:dev_stack/features/tunnels/domain/tunnel_model.dart';
+import 'package:dev_stack/features/tunnels/domain/tunnel_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -55,6 +56,23 @@ void main() {
       expect(row.lastActiveAt, DateTime(2026));
     },
   );
+
+  test('tunnel store port assigns IDs and filters auto-start rows', () async {
+    final TunnelStore store = SqliteTunnelsStore(db);
+    final first = TunnelModel(name: 'First', autoStart: true);
+    final second = TunnelModel(name: 'Second', autoStart: false);
+
+    final savedFirst = store.save(first);
+    final savedSecond = store.save(second);
+
+    expect(savedFirst.id, isNot(0));
+    expect(savedSecond.id, isNot(savedFirst.id));
+    expect(store.listAutoStart().map((row) => row.id), [savedFirst.id]);
+
+    store.delete(savedFirst.id);
+    expect(store.listAutoStart(), isEmpty);
+    expect(SqliteTunnelsStore(db).get(savedFirst.id), isNull);
+  });
 
   test('cron watches receive changes but not failed or no-op writes', () async {
     final store = SqliteCronStore(db);

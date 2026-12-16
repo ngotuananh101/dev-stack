@@ -1,37 +1,17 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
+
 import '../../../core/config/app_config.dart';
 import '../../../core/services/log_service.dart';
 import '../../../core/services/process_environment.dart';
 import '../../../core/services/process_tree_kill.dart';
+import '../../../core/utils/circular_log_buffer.dart';
+import '../domain/site_effects.dart';
 import '../domain/site_model.dart';
-
-/// A fixed-capacity, FIFO log buffer that discards the oldest lines once
-/// [maxLines] is reached. Keeps the most recent CLI site output in memory
-/// without growing without bound.
-class CircularLogBuffer {
-  final int maxLines;
-  final Queue<String> _queue = Queue<String>();
-
-  CircularLogBuffer({this.maxLines = 1000});
-
-  void add(String line) {
-    if (_queue.length >= maxLines) {
-      _queue.removeFirst();
-    }
-    _queue.addLast(line);
-  }
-
-  void clear() {
-    _queue.clear();
-  }
-
-  List<String> get lines => _queue.toList();
-}
 
 /// Bookkeeping record for a single CLI site process and its output sinks.
 ///
@@ -72,7 +52,7 @@ class ManagedCliProcess {
 ///   equivalent.
 /// - Buffer the most recent output (capped at 1000 lines), teeing every line
 ///   to an in-memory buffer, a broadcast stream, and a per-site log file.
-class CliProcessManager {
+class CliProcessManager implements SiteCliLifecycle {
   final String? logsDirectory;
   final Map<int, ManagedCliProcess> _processes = {};
   final StreamController<int> _statusController =
@@ -116,6 +96,7 @@ class CliProcessManager {
   /// etc. resolve even when this desktop process has no login shell.
   Map<String, String> _buildEnvironment() => buildEnrichedEnvironment();
 
+  @override
   Future<bool> startSite(SiteModel site) async {
     if (site.command == null || site.command!.trim().isEmpty) {
       throw ArgumentError('Site start command cannot be empty');
@@ -247,6 +228,7 @@ class CliProcessManager {
     return true;
   }
 
+  @override
   Future<bool> stopSite(int siteId) async {
     final managed = _processes[siteId];
     if (managed == null) return false;
@@ -259,6 +241,7 @@ class CliProcessManager {
     return true;
   }
 
+  @override
   Future<bool> restartSite(SiteModel site) async {
     if (isSiteRunning(site.id)) {
       await stopSite(site.id);
@@ -329,41 +312,3 @@ final cliProcessManagerProvider = Provider<CliProcessManager>((ref) {
   ref.onDispose(() => manager.dispose());
   return manager;
 });
-
-/// The set of CLI site ids with a process of their own, following the
-/// manager's status stream.
-///
-/// The stream emits the id that changed, not what changed, so a widget cannot
-/// watch it directly — a start and a stop of the same site emit the same
-/// value. This holds the derived set instead, which is what a row actually
-/// needs to draw its Start/Stop action.
-final cliRunningSitesProvider =
-    NotifierProvider<CliRunningSitesNotifier, Set<int>>(
-      CliRunningSitesNotifier.new,
-    );
-
-class CliRunningSitesNotifier extends Notifier<Set<int>> {
-  late CliProcessManager _manager;
-  StreamSubscription<int>? _subscription;
-
-  @override
-  Set<int> build() {
-    _manager = ref.watch(cliProcessManagerProvider);
-    _subscription = _manager.statusStream.listen(_syncFrom);
-    ref.onDispose(() {
-      _subscription?.cancel();
-      _subscription = null;
-    });
-    return const {};
-  }
-
-  void _syncFrom(int siteId) {
-    final next = {...state};
-    if (_manager.isSiteRunning(siteId)) {
-      next.add(siteId);
-    } else {
-      next.remove(siteId);
-    }
-    state = next;
-  }
-}

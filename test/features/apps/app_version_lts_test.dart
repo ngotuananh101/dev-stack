@@ -1,4 +1,4 @@
-import 'package:dev_stack/features/apps/data/app_version_provider.dart';
+import 'package:dev_stack/features/apps/domain/app_version_info.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -25,11 +25,11 @@ void main() {
     });
   });
 
-  group('AppVersions.filterCurrentLts', () {
+  group('NodeLtsPolicy.filterCurrentLts', () {
     final now = DateTime(2026, 8, 15);
 
     test('keeps only LTS lines whose support has not ended', () {
-      final result = AppVersions.filterCurrentLts(
+      final result = NodeLtsPolicy.filterCurrentLts(
         {
           '18.20.8': 'Hydrogen',
           '20.19.4': 'Iron',
@@ -51,7 +51,7 @@ void main() {
     test(
       'keeps a line ending today and drops majors missing from schedule',
       () {
-        final result = AppVersions.filterCurrentLts(
+        final result = NodeLtsPolicy.filterCurrentLts(
           {'6.17.1': 'Boron', '22.22.2': 'Jod'},
           {
             'v22': {'end': '2026-08-15'},
@@ -64,7 +64,7 @@ void main() {
     );
 
     test('falls back to the newest LTS major when schedule is unavailable', () {
-      final result = AppVersions.filterCurrentLts(
+      final result = NodeLtsPolicy.filterCurrentLts(
         {'18.20.8': 'Hydrogen', '22.22.2': 'Jod', '24.15.0': 'Krypton'},
         null,
         now: now,
@@ -74,12 +74,12 @@ void main() {
     });
 
     test('returns empty for empty labels', () {
-      expect(AppVersions.filterCurrentLts({}, null, now: now), isEmpty);
-      expect(AppVersions.filterCurrentLts({}, {}, now: now), isEmpty);
+      expect(NodeLtsPolicy.filterCurrentLts({}, null, now: now), isEmpty);
+      expect(NodeLtsPolicy.filterCurrentLts({}, {}, now: now), isEmpty);
     });
   });
 
-  group('AppVersions.labelsFromSchedule', () {
+  group('NodeLtsPolicy.labelsFromSchedule', () {
     final now = DateTime(2026, 8, 15);
     const schedule = {
       'v18': {
@@ -112,7 +112,7 @@ void main() {
     };
 
     test('derives codenames only for majors inside their LTS window', () {
-      final result = AppVersions.labelsFromSchedule(schedule, [
+      final result = NodeLtsPolicy.labelsFromSchedule(schedule, [
         '25.9.0',
         '24.15.0',
         '22.22.2',
@@ -123,12 +123,12 @@ void main() {
     });
 
     test('includes a line on its first LTS day and last day', () {
-      final firstDay = AppVersions.labelsFromSchedule(schedule, [
+      final firstDay = NodeLtsPolicy.labelsFromSchedule(schedule, [
         '24.1.0',
       ], now: DateTime(2025, 10, 28));
       expect(firstDay, {'24.1.0': 'Krypton'});
 
-      final lastDay = AppVersions.labelsFromSchedule(schedule, [
+      final lastDay = NodeLtsPolicy.labelsFromSchedule(schedule, [
         '22.99.0',
       ], now: DateTime(2027, 4, 30));
       expect(lastDay, {'22.99.0': 'Jod'});
@@ -136,10 +136,10 @@ void main() {
 
     test('returns empty for empty schedule or versions', () {
       expect(
-        AppVersions.labelsFromSchedule({}, ['22.22.2'], now: now),
+        NodeLtsPolicy.labelsFromSchedule({}, ['22.22.2'], now: now),
         isEmpty,
       );
-      expect(AppVersions.labelsFromSchedule(schedule, [], now: now), isEmpty);
+      expect(NodeLtsPolicy.labelsFromSchedule(schedule, [], now: now), isEmpty);
     });
   });
 }

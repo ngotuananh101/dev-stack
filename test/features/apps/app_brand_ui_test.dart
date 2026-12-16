@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dev_stack/features/apps/domain/app_brand_resolver.dart';
+import 'package:dev_stack/features/apps/presentation/app_brand_resolver.dart';
 import 'package:dev_stack/core/theme/app_colors.dart';
 
 void main() {

@@ -1,12 +1,16 @@
 import 'package:dev_stack/core/theme/app_colors.dart';
-import 'package:dev_stack/features/sites/data/sites_provider.dart';
 import 'package:dev_stack/features/sites/domain/site_model.dart';
+import 'package:dev_stack/features/sites/presentation/providers/sites_controller.dart';
 import 'package:dev_stack/features/sites/presentation/sites_page.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-class _StaticSitesNotifier extends Sites {
+import '../../../helpers/site_runtime_fixture.dart';
+
+/// Serves an empty list without composition's store, so the page renders its
+/// toolbar and empty state.
+class _StaticSitesController extends SitesController {
   @override
   Future<List<SiteModel>> build() async => [];
 }
@@ -20,7 +24,10 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [sitesProvider.overrideWith(_StaticSitesNotifier.new)],
+        overrides: [
+          sitesProvider.overrideWith(_StaticSitesController.new),
+          ...siteRuntimeOverrides(),
+        ],
         child: const MaterialApp(home: Scaffold(body: SitesPage())),
       ),
     );

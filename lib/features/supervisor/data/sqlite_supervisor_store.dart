@@ -3,20 +3,24 @@ import 'package:sqlite3/sqlite3.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/database/sqlite_values.dart';
 import '../domain/supervisor_program.dart';
+import '../domain/supervisor_program_store.dart';
 
-final class SqliteSupervisorStore {
+final class SqliteSupervisorStore implements SupervisorProgramStore {
   final AppDatabase _db;
 
   SqliteSupervisorStore(this._db);
 
+  @override
   List<SupervisorProgram> list() => _db
       .select('SELECT * FROM supervisor_programs ORDER BY id')
       .map(_decode)
       .toList();
 
+  @override
   Stream<List<SupervisorProgram>> watch() =>
       _db.watch('supervisor_programs', list);
 
+  @override
   List<SupervisorProgram> listAutoStartEnabled() => _db
       .select(
         'SELECT * FROM supervisor_programs WHERE auto_start = 1 AND enabled = 1 ORDER BY id',
@@ -24,11 +28,13 @@ final class SqliteSupervisorStore {
       .map(_decode)
       .toList();
 
+  @override
   SupervisorProgram? get(int id) => _db
       .select('SELECT * FROM supervisor_programs WHERE id = ?', [id])
       .map(_decode)
       .firstOrNull;
 
+  @override
   SupervisorProgram save(SupervisorProgram program) => _db.write(() {
     final values = [
       program.name,
@@ -63,6 +69,7 @@ UPDATE supervisor_programs SET name = ?, command = ?, working_dir = ?,
     return _decode(rows.single);
   });
 
+  @override
   void delete(int id) => _db.write(() {
     _db.execute('DELETE FROM supervisor_programs WHERE id = ?', [id]);
   });

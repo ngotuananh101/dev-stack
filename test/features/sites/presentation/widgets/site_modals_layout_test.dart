@@ -1,22 +1,146 @@
+import 'package:dev_stack/core/services/ssl_bindings.dart';
+import 'package:dev_stack/core/services/ssl_preference.dart';
 import 'package:dev_stack/core/theme/app_colors.dart';
-import 'package:dev_stack/features/apps/data/apps_provider.dart';
-import 'package:dev_stack/features/apps/domain/app_model.dart';
+import 'package:dev_stack/features/sites/presentation/providers/sites_dependencies.dart';
+import 'package:dev_stack/features/sites/domain/site_editor_files.dart';
+import 'package:dev_stack/features/sites/domain/site_effects.dart';
 import 'package:dev_stack/features/sites/domain/site_model.dart';
+import 'package:dev_stack/features/sites/domain/site_php_option.dart';
+import 'package:dev_stack/features/sites/domain/site_store.dart';
+import 'package:dev_stack/features/sites/domain/site_webserver_availability.dart';
 import 'package:dev_stack/features/sites/presentation/widgets/add_site_modal.dart';
 import 'package:dev_stack/features/sites/presentation/widgets/edit_site_modal.dart';
 import 'package:dev_stack/shared/utils/modal_sizing.dart';
 import 'package:dev_stack/shared/widgets/code_editor/config_code_editor.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
-class _StaticAppsNotifier extends Apps {
-  final List<AppModel> _apps;
-  _StaticAppsNotifier(this._apps);
+/// The certificate preference seam, bound so the modal can read a cert path
+/// without the whole app composition. No privileged action runs here.
+class _NoCertificate implements SslCertificatePreference {
+  @override
+  bool? read() => false;
 
   @override
-  Future<List<AppModel>> build() => Future.value(_apps);
+  void Function() listen(void Function(bool? installed) listener) => () {};
+
+  @override
+  Future<void> write(bool installed) async {}
 }
+
+/// A read-only editor-file port: the modals only need their reads to resolve,
+/// and this test asserts rendering, not file I/O.
+final class _NoEditorFiles implements SiteEditorFiles {
+  @override
+  String configPath(String type, String domain) => '$type/$domain.conf';
+
+  @override
+  Future<Map<String, String>> getConfigs(SiteModel site) async => const {};
+
+  @override
+  Future<SiteConfigFile> readConfig(SiteModel site, String type) async =>
+      const SiteConfigFile(text: '', byteSize: 0);
+
+  @override
+  Future<void> writeConfig(SiteModel site, String type, String content) async {}
+
+  @override
+  Future<Map<String, String>> getSslFiles(SiteModel site) async => const {};
+
+  @override
+  Future<void> writeSslFile(
+    SiteModel site,
+    String type,
+    String content,
+  ) async {}
+
+  @override
+  Future<String> getLogContent(
+    SiteModel site,
+    String logId, {
+    int lines = 100,
+  }) async => 'Log file not found';
+}
+
+final class _EmptyStore implements SiteStore {
+  @override
+  List<SiteModel> list() => const [];
+
+  @override
+  SiteModel? get(int id) => null;
+
+  @override
+  List<SiteModel> listAutoStartCli() => const [];
+
+  @override
+  SiteModel insert(SiteModel site) => site;
+
+  @override
+  List<SiteModel> insertAll(List<SiteModel> sites) => sites;
+
+  @override
+  void update(SiteModel site) {}
+
+  @override
+  void deleteAll(Iterable<int> ids) {}
+}
+
+final class _NoFileEffects implements SiteFileEffects {
+  @override
+  Future<bool> hasCertificate(String domain) async => true;
+
+  @override
+  Future<void> generateCertificate(
+    String domain, {
+    required bool force,
+  }) async {}
+
+  @override
+  Future<void> removeCertificate(String domain) async {}
+
+  @override
+  Future<void> removeVhosts(SiteModel site) async {}
+
+  @override
+  Future<void> writeVhosts(SiteModel site) async {}
+}
+
+final class _NoCli implements SiteCliLifecycle {
+  @override
+  Future<bool> startSite(SiteModel site) async => true;
+
+  @override
+  Future<bool> restartSite(SiteModel site) async => true;
+
+  @override
+  Future<bool> stopSite(int siteId) async => true;
+}
+
+/// Binds the Sites slots the edit modal reads through its provider.
+List<Override> _sitesSlots() => [
+  siteStoreProvider.overrideWithValue(_EmptyStore()),
+  siteFileEffectsProvider.overrideWithValue(_NoFileEffects()),
+  siteCliLifecycleProvider.overrideWithValue(_NoCli()),
+  siteLogSinkProvider.overrideWithValue(
+    SiteLogSink(warning: (_) {}, error: (_) {}),
+  ),
+  siteManagedHostsProvider.overrideWithValue((_) async => true),
+  siteEditorFilesProvider.overrideWithValue(_NoEditorFiles()),
+];
+
+/// The typed PHP projection the forms read; an empty catalog keeps the form
+/// rendering while the selected version stays unset.
+AsyncValue<List<SitePhpOption>> _phpOptions() =>
+    const AsyncValue.data(<SitePhpOption>[]);
+
+/// The typed webserver projection the Logs tab reads.
+SiteWebserverAvailability _availability({
+  bool nginx = false,
+  bool apache = false,
+  bool caddy = false,
+}) => (nginx: nginx, apache: apache, caddy: caddy);
 
 /// Sets the window the test renders into. [MediaQuery] reads its size from the
 /// view (not from `setSurfaceSize`), so the responsive modal width is driven
@@ -52,7 +176,16 @@ void main() {
       // 1. Check AddSiteModal
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [appsProvider.overrideWith(() => _StaticAppsNotifier([]))],
+          overrides: [
+            ..._sitesSlots(),
+            sitePhpOptionsSourceProvider.overrideWithValue(_phpOptions()),
+            siteWebserverAvailabilitySourceProvider.overrideWithValue(
+              _availability(),
+            ),
+            sslCertificatePreferenceProvider.overrideWithValue(
+              _NoCertificate(),
+            ),
+          ],
           child: const MaterialApp(home: Scaffold(body: AddSiteModal())),
         ),
       );
@@ -72,7 +205,16 @@ void main() {
       // 2. Check EditSiteModal
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [appsProvider.overrideWith(() => _StaticAppsNotifier([]))],
+          overrides: [
+            ..._sitesSlots(),
+            sitePhpOptionsSourceProvider.overrideWithValue(_phpOptions()),
+            siteWebserverAvailabilitySourceProvider.overrideWithValue(
+              _availability(),
+            ),
+            sslCertificatePreferenceProvider.overrideWithValue(
+              _NoCertificate(),
+            ),
+          ],
           child: MaterialApp(
             home: Scaffold(
               body: EditSiteModal(site: _site(), onClose: () {}),
@@ -136,7 +278,14 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [appsProvider.overrideWith(() => _StaticAppsNotifier([]))],
+        overrides: [
+          ..._sitesSlots(),
+          sitePhpOptionsSourceProvider.overrideWithValue(_phpOptions()),
+            siteWebserverAvailabilitySourceProvider.overrideWithValue(
+              _availability(),
+            ),
+          sslCertificatePreferenceProvider.overrideWithValue(_NoCertificate()),
+        ],
         child: MaterialApp(
           home: Scaffold(
             body: EditSiteModal(site: _site(), onClose: () {}),
@@ -167,7 +316,14 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [appsProvider.overrideWith(() => _StaticAppsNotifier([]))],
+        overrides: [
+          ..._sitesSlots(),
+          sitePhpOptionsSourceProvider.overrideWithValue(_phpOptions()),
+            siteWebserverAvailabilitySourceProvider.overrideWithValue(
+              _availability(),
+            ),
+          sslCertificatePreferenceProvider.overrideWithValue(_NoCertificate()),
+        ],
         child: MaterialApp(
           home: Scaffold(
             body: EditSiteModal(site: _site(), onClose: () {}),
@@ -204,17 +360,17 @@ void main() {
         useSsl: true,
       );
 
-      final nginxApp = AppModel(
-        appId: 'nginx',
-        name: 'Nginx',
-        categories: ['webserver'],
-        versions: ['1.24'],
-      )..isInstalled = true;
-
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            appsProvider.overrideWith(() => _StaticAppsNotifier([nginxApp])),
+            ..._sitesSlots(),
+            sitePhpOptionsSourceProvider.overrideWithValue(_phpOptions()),
+            siteWebserverAvailabilitySourceProvider.overrideWithValue(
+              _availability(nginx: true),
+            ),
+            sslCertificatePreferenceProvider.overrideWithValue(
+              _NoCertificate(),
+            ),
           ],
           child: MaterialApp(
             home: Scaffold(
@@ -263,17 +419,14 @@ void main() {
         useSsl: true,
       );
 
-      final apacheApp = AppModel(
-        appId: 'apache',
-        name: 'Apache',
-        categories: ['webserver'],
-        versions: ['2.4'],
-      )..isInstalled = true;
-
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            appsProvider.overrideWith(() => _StaticAppsNotifier([apacheApp])),
+            ..._sitesSlots(),
+            sitePhpOptionsSourceProvider.overrideWithValue(_phpOptions()),
+            siteWebserverAvailabilitySourceProvider.overrideWithValue(
+              _availability(apache: true),
+            ),
           ],
           child: MaterialApp(
             home: Scaffold(
@@ -317,7 +470,16 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [appsProvider.overrideWith(() => _StaticAppsNotifier([]))],
+          overrides: [
+            ..._sitesSlots(),
+            sitePhpOptionsSourceProvider.overrideWithValue(_phpOptions()),
+            siteWebserverAvailabilitySourceProvider.overrideWithValue(
+              _availability(),
+            ),
+            sslCertificatePreferenceProvider.overrideWithValue(
+              _NoCertificate(),
+            ),
+          ],
           child: MaterialApp(
             home: Scaffold(
               body: EditSiteModal(site: site, onClose: () {}),

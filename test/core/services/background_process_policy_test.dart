@@ -54,7 +54,7 @@ void main() {
         'lib/core/config/app_config.dart',
         'lib/core/services/path_service.dart',
         'lib/core/services/ssl_service.dart',
-        'lib/features/hosts/data/hosts_repository.dart',
+        'lib/features/hosts/data/hosts_file_adapter.dart',
         'lib/features/settings/data/settings_provider.dart',
       ];
 

@@ -13,7 +13,7 @@ void main() {
             Expanded(
               child: CompactAppsTable(
                 apps: apps,
-                onToggleInstall: (_) async {},
+                onToggleInstall: (_, _) async {},
                 onTogglePath: (_) async {},
                 onStartService: (_) async {},
                 onStopService: (_) async {},

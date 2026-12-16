@@ -3,20 +3,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:dev_stack/core/theme/app_colors.dart';
 import 'package:dev_stack/core/theme/app_text_size.dart';
-import 'package:dev_stack/features/databases/data/databases_provider.dart';
-import 'package:dev_stack/features/apps/data/apps_provider.dart';
+import 'package:dev_stack/features/databases/presentation/providers/databases_controller.dart';
+
+import 'providers/database_runtime.dart';
+
 import 'package:dev_stack/features/apps/domain/app_model.dart';
 import 'package:dev_stack/features/databases/domain/database_record.dart';
+
 import 'widgets/database_table.dart';
 import 'widgets/redis_explorer.dart';
-import '../data/redis_provider.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'providers/redis_controller.dart';
+
 import '../../apps/presentation/widgets/compact_pagination.dart';
 import '../../../shared/providers/navigation_provider.dart';
 import 'widgets/add_database_modal.dart';
 import 'widgets/add_redis_key_modal.dart';
+
 import 'package:dev_stack/shared/utils/app_dialogs.dart';
-import 'package:dev_stack/shared/providers/error_provider.dart';
 import 'package:dev_stack/shared/widgets/app_button.dart';
 import 'package:dev_stack/shared/widgets/page_toolbar.dart';
 
@@ -79,45 +82,34 @@ class _DatabasesPageState extends ConsumerState<DatabasesPage> {
   Widget build(BuildContext context) {
     // The Apps page is not mounted while Databases is showing, so its error
     // listener cannot surface launch failures triggered from this page.
-    ref.listen(appErrorProvider, (previous, next) {
+    ref.listen(databaseErrorProvider, (previous, next) {
       if (next != null) {
         AppDialogs.showError(context, title: 'Error', message: next);
-        ref.read(appErrorProvider.notifier).clearError();
+        ref.read(databaseRuntimeProvider).clearError();
       }
     });
     final enginesAsync = ref.watch(installedDatabaseEnginesProvider);
     final databasesAsync = ref.watch(databasesProvider);
-    final appsState = ref.watch(appsProvider);
-    final allApps = appsState.value ?? [];
-    final heidiSql = allApps.firstWhere(
-      (a) => a.appId == 'heidisql' && a.isInstalled,
-      orElse: () => AppModel(appId: '', name: '', categories: []),
-    );
-    final mongoCompass = allApps.firstWhere(
-      (a) => a.appId == 'mongodb-compass' && a.isInstalled,
-      orElse: () => AppModel(appId: '', name: '', categories: []),
-    );
-    final phpMyAdmin = allApps.firstWhere(
-      (a) => a.appId == 'phpMyAdmin' && a.isInstalled,
-      orElse: () => AppModel(appId: '', name: '', categories: []),
-    );
+    final tools = ref.watch(databaseToolsProvider);
 
     return Scaffold(
       backgroundColor: AppColors.background,
       body: enginesAsync.when(
         data: (engines) {
-          if (engines.isEmpty) return _buildEmptyState();
-
-          if (selectedEngine == null) {
-            selectedEngine = engines.first;
-            WidgetsBinding.instance.addPostFrameCallback(
-              (_) => _refreshDatabases(),
-            );
-          } else if (appsState.hasValue) {
-            selectedEngine = appsState.value!.firstWhere(
-              (e) => e.appId == selectedEngine!.appId,
-              orElse: () => engines.first,
-            );
+          if (engines.isEmpty) {
+            selectedEngine = null;
+            return _buildEmptyState();
+          }
+          final previousId = selectedEngine?.appId;
+          selectedEngine = engines.firstWhere(
+            (engine) => engine.appId == previousId,
+            orElse: () => engines.first,
+          );
+          if (selectedEngine!.appId != previousId) {
+            _currentPage = 1;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _refreshDatabases();
+            });
           }
 
           final isRedis = selectedEngine?.appId.contains('redis') ?? false;
@@ -135,11 +127,9 @@ class _DatabasesPageState extends ConsumerState<DatabasesPage> {
                         isRedis,
                         isMongo:
                             selectedEngine?.appId.contains('mongodb') == true,
-                        heidiSql: heidiSql.appId.isNotEmpty ? heidiSql : null,
-                        mongoCompass: mongoCompass.appId.isNotEmpty
-                            ? mongoCompass
-                            : null,
-                        hasPhpMyAdmin: phpMyAdmin.appId.isNotEmpty,
+                        heidiSql: tools.heidiSql,
+                        mongoCompass: tools.mongoCompass,
+                        hasPhpMyAdmin: tools.hasPhpMyAdmin,
                       ),
                       const SizedBox(height: 16),
                       Expanded(
@@ -154,13 +144,16 @@ class _DatabasesPageState extends ConsumerState<DatabasesPage> {
                               )
                             : selectedEngine?.appId.contains('mongodb') == true
                             ? _buildMongoGuidance(
-                                mongoCompass: mongoCompass.appId.isNotEmpty
-                                    ? mongoCompass
-                                    : null,
+                                mongoCompass: tools.mongoCompass,
                               )
                             : databasesAsync.when(
                                 data: (dbs) {
                                   final filtered = dbs
+                                      .where(
+                                        (d) =>
+                                            d.engineAppId ==
+                                            selectedEngine!.appId,
+                                      )
                                       .where(
                                         (d) => d.name.toLowerCase().contains(
                                           _searchQuery,
@@ -246,9 +239,13 @@ class _DatabasesPageState extends ConsumerState<DatabasesPage> {
           'Are you sure you want to delete "${record.name}"? This action cannot be undone.',
       confirmBtnText: 'DELETE',
       onConfirm: () async {
+        final engine = selectedEngine;
+        if (!mounted || engine == null || engine.appId != record.engineAppId) {
+          return;
+        }
         await ref
             .read(databasesProvider.notifier)
-            .deleteDatabase(selectedEngine!, record);
+            .deleteDatabase(engine, record);
       },
     );
   }
@@ -304,7 +301,7 @@ class _DatabasesPageState extends ConsumerState<DatabasesPage> {
                   AppButton(
                     label: 'Open MongoDB Compass',
                     onPressed: () =>
-                        ref.read(appsProvider.notifier).openApp(mongoCompass),
+                        ref.read(databaseRuntimeProvider).openApp(mongoCompass),
                     icon: const Icon(LucideIcons.externalLink, size: 18),
                     style: AppButtonStyle.success,
                   )
@@ -461,7 +458,7 @@ class _DatabasesPageState extends ConsumerState<DatabasesPage> {
         _buildActionButton(
           'phpMyAdmin',
           LucideIcons.externalLink,
-          onTap: _launchPhpMyAdmin,
+          onTap: () => ref.read(databaseRuntimeProvider).openPhpMyAdmin(),
         ),
       if (isRedis)
         _buildActionButton(
@@ -477,7 +474,7 @@ class _DatabasesPageState extends ConsumerState<DatabasesPage> {
           'HeidiSQL',
           LucideIcons.externalLink,
           color: AppColors.warningStrong,
-          onTap: () => ref.read(appsProvider.notifier).openApp(heidiSql),
+          onTap: () => ref.read(databaseRuntimeProvider).openApp(heidiSql),
         ),
       if (mongoCompass != null &&
           selectedEngine?.appId.contains('mongodb') == true)
@@ -485,7 +482,7 @@ class _DatabasesPageState extends ConsumerState<DatabasesPage> {
           'Compass',
           LucideIcons.externalLink,
           color: AppColors.successStrong,
-          onTap: () => ref.read(appsProvider.notifier).openApp(mongoCompass),
+          onTap: () => ref.read(databaseRuntimeProvider).openApp(mongoCompass),
         ),
       if (!isMongo)
         _buildActionButton(
@@ -526,11 +523,13 @@ class _DatabasesPageState extends ConsumerState<DatabasesPage> {
       offset: const Offset(0, 40),
       onSelected: (value) async {
         if (value == 'start') {
-          await ref.read(appsProvider.notifier).startService(selectedEngine!);
+          await ref.read(databaseRuntimeProvider).startService(selectedEngine!);
         } else if (value == 'stop') {
-          await ref.read(appsProvider.notifier).stopService(selectedEngine!);
+          await ref.read(databaseRuntimeProvider).stopService(selectedEngine!);
         } else if (value == 'restart') {
-          await ref.read(appsProvider.notifier).restartService(selectedEngine!);
+          await ref
+              .read(databaseRuntimeProvider)
+              .restartService(selectedEngine!);
         }
       },
       itemBuilder: (context) => [
@@ -683,13 +682,6 @@ class _DatabasesPageState extends ConsumerState<DatabasesPage> {
         contentPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
       ),
     );
-  }
-
-  void _launchPhpMyAdmin() async {
-    final url = Uri.parse('http://localhost/phpmyadmin/');
-    if (await canLaunchUrl(url)) {
-      await launchUrl(url);
-    }
   }
 
   void _showAddRedisKeyDialog() {

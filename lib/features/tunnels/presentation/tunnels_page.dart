@@ -9,8 +9,8 @@ import 'package:dev_stack/shared/utils/app_dialogs.dart';
 import 'package:dev_stack/shared/widgets/app_button.dart';
 import 'package:dev_stack/features/tunnels/domain/tunnel_model.dart';
 import 'package:dev_stack/features/tunnels/domain/tunnel_session.dart';
-import 'package:dev_stack/features/tunnels/data/tunnel_downloader_service.dart';
-import 'package:dev_stack/features/tunnels/data/tunnels_provider.dart';
+import 'package:dev_stack/features/tunnels/domain/tunnel_update_result.dart';
+import 'package:dev_stack/features/tunnels/presentation/providers/tunnels_controller.dart';
 import 'package:dev_stack/features/tunnels/presentation/widgets/create_tunnel_modal.dart';
 import 'package:dev_stack/features/tunnels/presentation/widgets/tunnel_logs_modal.dart';
 import 'package:dev_stack/features/tunnels/presentation/widgets/tunnel_qr_modal.dart';
@@ -32,22 +32,14 @@ class TunnelsPage extends ConsumerStatefulWidget {
 }
 
 class _TunnelsPageState extends ConsumerState<TunnelsPage> {
-  final Set<String> _updating = {};
+  final _openUpdateErrors = <String>{};
+
   @override
   Widget build(BuildContext context) {
     final tunnelsAsync = ref.watch(tunnelsStreamProvider);
     final sessions = ref.watch(tunnelSessionsProvider);
 
-    bool isProviderBusy(String provider) =>
-        (tunnelsAsync.value ?? const <TunnelModel>[]).any(
-          (tunnel) =>
-              tunnel.provider.toLowerCase() == provider &&
-              const {
-                TunnelStatus.downloadingBinary,
-                TunnelStatus.connecting,
-                TunnelStatus.running,
-              }.contains(sessions[tunnel.id]?.status),
-        );
+    final updating = ref.watch(tunnelUpdatesProvider);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -56,10 +48,7 @@ class _TunnelsPageState extends ConsumerState<TunnelsPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildHeader(
-              isCloudflaredBusy: isProviderBusy('cloudflare'),
-              isNgrokBusy: isProviderBusy('ngrok'),
-            ),
+            _buildHeader(updating),
             const SizedBox(height: 24),
             Expanded(
               child: tunnelsAsync.when(
@@ -92,10 +81,9 @@ class _TunnelsPageState extends ConsumerState<TunnelsPage> {
     );
   }
 
-  Widget _buildHeader({
-    required bool isCloudflaredBusy,
-    required bool isNgrokBusy,
-  }) {
+  Widget _buildHeader(Set<String> updating) {
+    bool isUpdating(String provider) =>
+        updating.contains(provider) || _openUpdateErrors.contains(provider);
     // The title and the three actions, shared by both layouts below.
     const title = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -123,15 +111,15 @@ class _TunnelsPageState extends ConsumerState<TunnelsPage> {
         label: 'Update cloudflared',
         icon: const Icon(LucideIcons.download, size: 16),
         style: AppButtonStyle.success,
-        isLoading: _updating.contains('cloudflare'),
-        onPressed: () => _updateBinary('cloudflare', isCloudflaredBusy),
+        isLoading: isUpdating('cloudflare'),
+        onPressed: () => _updateBinary('cloudflare'),
       ),
       AppButton(
         label: 'Update ngrok',
         icon: const Icon(LucideIcons.download, size: 16),
         style: AppButtonStyle.success,
-        isLoading: _updating.contains('ngrok'),
-        onPressed: () => _updateBinary('ngrok', isNgrokBusy),
+        isLoading: isUpdating('ngrok'),
+        onPressed: () => _updateBinary('ngrok'),
       ),
       AppButton(
         label: 'New Tunnel',
@@ -180,36 +168,40 @@ class _TunnelsPageState extends ConsumerState<TunnelsPage> {
     );
   }
 
-  Future<void> _updateBinary(String provider, bool isBusy) async {
+  Future<void> _updateBinary(String provider) async {
     final displayName = provider == 'cloudflare' ? 'Cloudflare' : 'ngrok';
     final binaryName = provider == 'cloudflare' ? 'cloudflared' : 'ngrok';
-    if (isBusy) {
-      AppDialogs.showInfoToast(
-        context,
-        'Stop the running $displayName tunnel first, then update.',
-      );
-      return;
-    }
-    if (_updating.contains(provider)) return;
-    setState(() => _updating.add(provider));
     try {
-      await ref
-          .read(tunnelDownloaderServiceProvider)
-          .downloadBinary(provider);
+      final result = await ref
+          .read(tunnelSessionsProvider.notifier)
+          .updateBinary(provider);
       if (!mounted) return;
-      AppDialogs.showToast(
-        context,
-        '$binaryName updated to the latest version',
-      );
+      switch (result) {
+        case TunnelUpdateResult.updated:
+          AppDialogs.showToast(
+            context,
+            '$binaryName updated to the latest version',
+          );
+        case TunnelUpdateResult.busy:
+          AppDialogs.showInfoToast(
+            context,
+            'Stop the running $displayName tunnel first, then update.',
+          );
+        case TunnelUpdateResult.alreadyUpdating:
+          return;
+      }
     } catch (e) {
       if (!mounted) return;
-      await AppDialogs.showErrorFrom(
-        context,
-        e,
-        title: 'Could not update $binaryName',
-      );
-    } finally {
-      if (mounted) setState(() => _updating.remove(provider));
+      setState(() => _openUpdateErrors.add(provider));
+      try {
+        await AppDialogs.showErrorFrom(
+          context,
+          e,
+          title: 'Could not update $binaryName',
+        );
+      } finally {
+        if (mounted) setState(() => _openUpdateErrors.remove(provider));
+      }
     }
   }
 

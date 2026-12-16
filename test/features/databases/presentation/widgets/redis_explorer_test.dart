@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dev_stack/features/apps/domain/app_model.dart';
-import 'package:dev_stack/features/databases/data/redis_provider.dart';
+import 'package:dev_stack/app/providers/databases_bindings.dart';
+import 'package:dev_stack/features/databases/data/redis_cli.dart';
 import 'package:dev_stack/features/databases/presentation/widgets/redis_explorer.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -71,12 +72,10 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final originalRunner = Redis.processRunner;
-      addTearDown(() => Redis.processRunner = originalRunner);
 
       final firstDb0Completer = Completer<ProcessResult>();
       final scanLog = <String>[];
-      Redis.processRunner = (exe, args) async {
+      Future<ProcessResult> runner(String exe, List<String> args) async {
         if (args.contains('INFO')) {
           return _ok('db0:keys=1,expires=0\ndb1:keys=1,expires=0\n');
         }
@@ -102,9 +101,14 @@ void main() {
         if (args.contains('TTL')) return _ok('-1\n');
         if (args.contains('GET')) return _ok('value\n');
         return _ok('');
-      };
+      }
 
-      await tester.pumpWidget(ProviderScope(child: _Harness(app: _redisApp())));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: databasesOverrides(redis: RedisCli(run: runner)),
+          child: _Harness(app: _redisApp()),
+        ),
+      );
       await tester.pump();
       // Initial load is not debounced.
       expect(scanLog.where((e) => e == '0|*'), hasLength(1));

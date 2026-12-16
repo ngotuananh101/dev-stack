@@ -8,14 +8,14 @@ import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/app_modal_header.dart';
 import '../../../../shared/utils/modal_sizing.dart';
 import '../../domain/app_conflict_policy.dart';
-import '../../domain/app_brand_resolver.dart';
+import '../app_brand_resolver.dart';
 import '../../domain/app_model.dart';
-import '../../data/app_version_provider.dart';
-import '../../data/apps_provider.dart';
+import '../../domain/app_version_info.dart';
+import '../providers/apps_controller.dart';
 
 class AppVersionModal extends ConsumerStatefulWidget {
   final AppModel app;
-  final VoidCallback onInstall;
+  final void Function(String version) onInstall;
   final VoidCallback onClose;
   final VoidCallback? onCancel;
   final bool isUpdate;
@@ -35,13 +35,14 @@ class AppVersionModal extends ConsumerStatefulWidget {
 
 class _AppVersionModalState extends ConsumerState<AppVersionModal> {
   // Null until the user taps a version: nothing is pre-selected, so the
-  // footer shows no Install button until a choice is made.
+  // footer shows no Install button until a choice is made. The picked version
+  // travels through [AppVersionModal.onInstall], never into the shared row.
   String? _selectedVersion;
 
   @override
   Widget build(BuildContext context) {
     final versionsAsync = ref.watch(appVersionsProvider(widget.app.appId));
-    final appsAsync = ref.watch(appsProvider);
+    final appsAsync = ref.watch(appsListProvider);
 
     // Find current app state in notifier list
     final appState = appsAsync.when(
@@ -512,10 +513,7 @@ class _AppVersionModalState extends ConsumerState<AppVersionModal> {
               AppButton(
                 onPressed: conflictingApp != null || !canInstall
                     ? null
-                    : () {
-                        widget.app.selectedVersion = selectedVersion;
-                        widget.onInstall();
-                      },
+                    : () => widget.onInstall(selectedVersion),
                 style: AppButtonStyle.success,
                 label: widget.isUpdate
                     ? 'Update to ${selectedVersion == 'latest' ? 'Latest' : selectedVersion}'

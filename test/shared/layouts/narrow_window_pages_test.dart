@@ -1,10 +1,16 @@
+import 'package:dev_stack/app/providers/supervisor_bindings.dart';
+import 'package:dev_stack/app/providers/tunnels_bindings.dart';
+
+import 'dart:io';
+
+import 'package:dev_stack/app/providers/databases_bindings.dart';
+import 'package:dev_stack/app/providers/desktop_bindings.dart';
+import 'package:dev_stack/app/providers/hosts_bindings.dart';
 import 'package:dev_stack/core/database/app_database.dart';
-import 'package:dev_stack/core/database/app_database_provider.dart';
-import 'package:dev_stack/features/apps/data/apps_provider.dart';
-import 'package:dev_stack/features/apps/domain/app_model.dart';
 import 'package:dev_stack/features/apps/presentation/apps_page.dart';
 import 'package:dev_stack/features/cron/presentation/cron_page.dart';
 import 'package:dev_stack/features/databases/presentation/databases_page.dart';
+import 'package:dev_stack/features/hosts/data/hosts_file_adapter.dart';
 import 'package:dev_stack/features/hosts/presentation/hosts_page.dart';
 import 'package:dev_stack/features/logs/presentation/logs_page.dart';
 import 'package:dev_stack/features/settings/presentation/settings_page.dart';
@@ -17,18 +23,29 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:dev_stack/app/providers/logs_bindings.dart';
+
+import '../../features/logs/support/logs_fakes.dart';
+import '../../helpers/offline_app_ports.dart';
+
 /// The window's minimum size, as set in `main.dart`.
 const Size kMinimumWindowSize = Size(720, 520);
 
-class _StaticAppsNotifier extends Apps {
-  @override
-  Future<List<AppModel>> build() async => const [];
-}
-
 void main() {
   late AppDatabase db;
-  setUp(() => db = AppDatabase.openInMemory(defaultBaseDir: '/fixture'));
-  tearDown(() => db.close());
+  late Directory hostsTemp;
+  late HostsFileAdapter hostsAdapter;
+  setUp(() async {
+    db = AppDatabase.openInMemory(defaultBaseDir: '/fixture');
+    hostsTemp = await Directory.systemTemp.createTemp('ponta_layout_hosts_');
+    final hostsFile = File('${hostsTemp.path}/hosts')
+      ..writeAsStringSync('127.0.0.1 localhost\n');
+    hostsAdapter = HostsFileAdapter(hostsPathOverride: hostsFile.path);
+  });
+  tearDown(() async {
+    db.close();
+    await hostsTemp.delete(recursive: true);
+  });
   final pages = <String, Widget>{
     'apps': const AppsPage(),
     'sites': const SitesPage(),
@@ -66,8 +83,16 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
-              appDatabaseProvider.overrideWithValue(db),
-              appsProvider.overrideWith(_StaticAppsNotifier.new),
+              ...supervisorOverrides(),
+              ...logsOverrides(files: FakeLogFiles()),
+              ...tunnelsOverrides(
+                spawn: (_, _) async =>
+                    throw StateError('Unexpected tunnel spawn'),
+              ),
+              ...databasesOverrides(),
+              ...offlineAppsOverrides(db: db, apps: const []),
+              ...settingsOverrides(),
+              ...hostsOverrides(adapter: hostsAdapter),
               sidebarCollapsedProvider.overrideWith(
                 () => _StaticSidebar(collapsed: scenario.collapsed),
               ),

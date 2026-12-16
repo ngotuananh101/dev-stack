@@ -1,18 +1,13 @@
-import 'dart:io';
-import 'package:path/path.dart' as p;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_size.dart';
 import '../../../../core/services/log_service.dart';
-import '../../../apps/data/apps_provider.dart';
-import '../../../apps/domain/app_model.dart';
-import '../../domain/site_model.dart';
-import '../../data/sites_provider.dart';
 import '../../../../shared/utils/app_dialogs.dart';
 import 'package:url_launcher/url_launcher_string.dart';
-import '../../data/cli_process_manager.dart';
+import '../../domain/site_model.dart';
+import '../providers/sites_controller.dart';
 import 'site_logs_modal.dart';
 import 'site_tunnel_dialog.dart';
 import '../../../../shared/utils/action_row_layout.dart';
@@ -170,23 +165,25 @@ class SiteTable extends ConsumerWidget {
   ///
   /// Extracted so [planActionColumn] can measure every row before layout: the
   /// column width is the widest cluster, not each row's own. CLI running state
-  /// is read via [ref] — the same read the row used inside its StreamBuilder.
+  /// is read synchronously from the runtime — the same read the row used inside
+  /// its StreamBuilder — so a process started before the tab opened still shows
+  /// Stop on the first frame, before any status event.
   List<RowAction> _rowActions(SiteModel site, WidgetRef ref) {
-    final cliManager = ref.read(cliProcessManagerProvider);
-    final isRunning = cliManager.isSiteRunning(site.id);
+    final runtime = ref.read(siteRuntimeProvider);
+    final isRunning = runtime.isSiteRunning(site.id);
 
     return [
       if (site.siteType == 'cli') ...[
         RowAction.icon(isRunning ? 'Stop' : 'Start', () async {
           if (isRunning) {
-            await cliManager.stopSite(site.id);
+            await runtime.stopSite(site.id);
           } else {
-            await cliManager.startSite(site);
+            await runtime.startSite(site);
           }
         }, icon: isRunning ? LucideIcons.square : LucideIcons.play, style: isRunning ? AppButtonStyle.danger : AppButtonStyle.primary),
         RowAction.icon(
           isRunning ? 'Restart' : 'Not running',
-          isRunning ? () => cliManager.restartSite(site) : null,
+          isRunning ? () => runtime.restartSite(site) : null,
           icon: LucideIcons.rotateCw,
           style: AppButtonStyle.warning,
         ),
@@ -382,164 +379,16 @@ class SiteTable extends ConsumerWidget {
     );
   }
 
-  @visibleForTesting
-  static ({String executable, List<String> arguments, bool runInShell})
-  buildTerminalLaunchSpec({
-    required bool isLinux,
-    required String sitePath,
-    String? phpDir,
-    String? domain,
-  }) {
-    final title = domain != null
-        ? 'DevStack Terminal for $domain'
-        : 'DevStack Terminal';
-    if (!isLinux) {
-      String psCommand = '';
-      if (phpDir != null) {
-        psCommand += '\$env:PATH = "$phpDir;" + \$env:PATH; ';
-      }
-      psCommand += 'Clear-Host; ';
-      psCommand +=
-          'Write-Host "==========================================" -ForegroundColor Cyan; ';
-      psCommand += 'Write-Host " $title" -ForegroundColor White; ';
-      psCommand +=
-          'Write-Host "==========================================" -ForegroundColor Cyan; ';
-      if (phpDir != null) {
-        psCommand +=
-            'Write-Host "PHP Path : $phpDir" -ForegroundColor DarkGray; ';
-      }
-      psCommand +=
-          'Write-Host "Site Path: $sitePath" -ForegroundColor DarkGray; ';
-      psCommand += 'Write-Host ""; ';
-      if (phpDir != null) {
-        psCommand += 'php -v; Write-Host ""; ';
-      }
-      return (
-        executable: 'start',
-        arguments: ['powershell', '-NoExit', '-Command', psCommand],
-        runInShell: true,
-      );
-    }
-
-    // Keep paths and titles as arguments, not interpolated shell source.
-    const bashInit = r'''
-printf '%s\n' '==========================================' " $1" \
-  '==========================================' "Site Path: $2"
-if [ -n "$3" ]; then
-  export PATH="$3:$PATH"
-  printf '%s\n' "PHP Path : $3"
-  php -v
-fi
-printf '\n'
-exec bash
-''';
-
-    return (
-      executable: 'x-terminal-emulator',
-      arguments: [
-        '-e',
-        'bash',
-        '-c',
-        bashInit,
-        'dev-stack-site-terminal',
-        title,
-        sitePath,
-        phpDir ?? '',
-      ],
-      runInShell: false,
-    );
-  }
-
-  @visibleForTesting
-  static Future<void> launchLinuxTerminal({
-    required String sitePath,
-    String? phpDir,
-    String? domain,
-    required Future<void> Function(String, List<String>, String) start,
-  }) async {
-    final spec = buildTerminalLaunchSpec(
-      isLinux: true,
-      sitePath: sitePath,
-      phpDir: phpDir,
-      domain: domain,
-    );
-    final command = spec.arguments.sublist(1);
-    final candidates = <(String, List<String>)>[
-      ('xdg-terminal-exec', command),
-      (
-        'ptyxis',
-        ['--new-window', '--working-directory=$sitePath', '--', ...command],
-      ),
-      ('gnome-terminal', ['--working-directory=$sitePath', '--', ...command]),
-      (spec.executable, spec.arguments),
-      ('xterm', spec.arguments),
-    ];
-    ProcessException? lastError;
-    for (final (executable, arguments) in candidates) {
-      try {
-        await start(executable, arguments, sitePath);
-        return;
-      } on ProcessException catch (error) {
-        lastError = error;
-      }
-    }
-    throw ProcessException(
-      'terminal',
-      const [],
-      'No supported terminal could be started. Last error: $lastError',
-    );
-  }
-
+  /// Opens a native terminal through the Sites runtime.
+  ///
+  /// The adapter owns argv, working directory, fallback order and the PHP
+  /// `PATH` selection; the widget only reports the same error it always did and
+  /// shows the same dialog.
   Future<void> _openTerminal(SiteModel site, WidgetRef ref) async {
-    final phpApps =
-        ref
-            .read(appsProvider)
-            .value
-            ?.where((a) => a.isInstalled && a.groupName == 'php') ??
-        [];
-    String? phpDir;
-
-    if (site.siteType == 'php' && site.phpVersion != null) {
-      final app = phpApps.cast<AppModel?>().firstWhere(
-        (a) => a!.appId.contains(site.phpVersion!),
-        orElse: () => phpApps.isNotEmpty ? phpApps.first : null,
-      );
-      if (app != null && app.cliFilePath != null) {
-        phpDir = p.dirname(app.cliFilePath!);
-      }
-    }
-
-    final workingDir = site.rootDir;
+    final runtime = ref.read(siteRuntimeProvider);
     final context = ref.context;
     try {
-      if (Platform.isLinux) {
-        await launchLinuxTerminal(
-          sitePath: workingDir,
-          phpDir: phpDir,
-          domain: site.domain,
-          start: (executable, arguments, workingDirectory) async {
-            await Process.start(
-              executable,
-              arguments,
-              workingDirectory: workingDirectory,
-              mode: ProcessStartMode.detached,
-            );
-          },
-        );
-      } else {
-        final launchSpec = buildTerminalLaunchSpec(
-          isLinux: false,
-          sitePath: workingDir,
-          phpDir: phpDir,
-          domain: site.domain,
-        );
-        await Process.start(
-          launchSpec.executable,
-          launchSpec.arguments,
-          workingDirectory: workingDir,
-          runInShell: launchSpec.runInShell,
-        );
-      }
+      await runtime.openTerminal(site);
     } catch (e) {
       AppLogger.error('Failed to open terminal for ${site.domain}: $e');
       if (context.mounted) {

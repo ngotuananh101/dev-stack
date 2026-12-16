@@ -1,12 +1,12 @@
-import 'dart:convert';
-import 'dart:io';
 import 'package:dev_stack/core/theme/app_text_size.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+
 import '../../../../core/theme/app_colors.dart';
-import '../../data/redis_provider.dart';
+import '../providers/redis_controller.dart';
 import '../../../apps/domain/app_model.dart';
+
 import 'package:dev_stack/shared/utils/app_dialogs.dart';
 import 'package:dev_stack/core/services/log_service.dart';
 import 'package:dev_stack/shared/widgets/app_button.dart';
@@ -44,7 +44,8 @@ class _AddRedisKeyModalState extends ConsumerState<AddRedisKeyModal> {
   final _valueController = TextEditingController();
   final _ttlController = TextEditingController();
   bool _isAdding = false;
-  late String _type;
+  bool _valueEdited = false;
+  late final String _type;
   bool get isEdit => widget.initialKey != null;
   bool get _isReadOnly => isEdit && _type != 'string';
 
@@ -65,146 +66,11 @@ class _AddRedisKeyModalState extends ConsumerState<AddRedisKeyModal> {
 
   Future<void> _fetchFullValue() async {
     try {
-      final cliPath = widget.engine.cliFilePath;
-      if (cliPath == null) return;
-
-      final type = widget.initialType ?? 'string';
-
-      String fullValue = '';
-      if (type == 'string') {
-        final valRes = await Process.run(cliPath, [
-          '-n',
-          widget.dbIndex.toString(),
-          'GET',
-          widget.initialKey!,
-        ]);
-        fullValue = valRes.stdout.toString().trim();
-      } else {
-        // For non-string types, check length/count first
-        int count = 0;
-        if (type == 'list') {
-          final res = await Process.run(cliPath, [
-            '-n',
-            widget.dbIndex.toString(),
-            'LLEN',
-            widget.initialKey!,
-          ]);
-          count = int.tryParse(res.stdout.toString().trim()) ?? 0;
-        } else if (type == 'set') {
-          final res = await Process.run(cliPath, [
-            '-n',
-            widget.dbIndex.toString(),
-            'SCARD',
-            widget.initialKey!,
-          ]);
-          count = int.tryParse(res.stdout.toString().trim()) ?? 0;
-        } else if (type == 'hash') {
-          final res = await Process.run(cliPath, [
-            '-n',
-            widget.dbIndex.toString(),
-            'HLEN',
-            widget.initialKey!,
-          ]);
-          count = int.tryParse(res.stdout.toString().trim()) ?? 0;
-        } else if (type == 'zset') {
-          final res = await Process.run(cliPath, [
-            '-n',
-            widget.dbIndex.toString(),
-            'ZCARD',
-            widget.initialKey!,
-          ]);
-          count = int.tryParse(res.stdout.toString().trim()) ?? 0;
-        }
-
-        if (count > 500) {
-          fullValue =
-              'The data length ($count items) exceeds the preview limit of 500 items. To ensure performance, the full data will not be displayed.';
-        } else {
-          // Fetch and format as JSON
-          if (type == 'list') {
-            final res = await Process.run(cliPath, [
-              '-n',
-              widget.dbIndex.toString(),
-              'LRANGE',
-              widget.initialKey!,
-              '0',
-              '-1',
-            ]);
-            final items = res.stdout
-                .toString()
-                .trim()
-                .split('\n')
-                .map((s) => s.trim())
-                .where((s) => s.isNotEmpty)
-                .toList();
-            fullValue = const JsonEncoder.withIndent('  ').convert(items);
-          } else if (type == 'set') {
-            final res = await Process.run(cliPath, [
-              '-n',
-              widget.dbIndex.toString(),
-              'SMEMBERS',
-              widget.initialKey!,
-            ]);
-            final items = res.stdout
-                .toString()
-                .trim()
-                .split('\n')
-                .map((s) => s.trim())
-                .where((s) => s.isNotEmpty)
-                .toList();
-            fullValue = const JsonEncoder.withIndent('  ').convert(items);
-          } else if (type == 'hash') {
-            final res = await Process.run(cliPath, [
-              '-n',
-              widget.dbIndex.toString(),
-              'HGETALL',
-              widget.initialKey!,
-            ]);
-            final output = res.stdout
-                .toString()
-                .trim()
-                .split('\n')
-                .map((s) => s.trim())
-                .toList();
-            final map = <String, String>{};
-            for (int i = 0; i < output.length; i += 2) {
-              if (i + 1 < output.length) map[output[i]] = output[i + 1];
-            }
-            fullValue = const JsonEncoder.withIndent('  ').convert(map);
-          } else if (type == 'zset') {
-            final res = await Process.run(cliPath, [
-              '-n',
-              widget.dbIndex.toString(),
-              'ZRANGE',
-              widget.initialKey!,
-              '0',
-              '-1',
-              'WITHSCORES',
-            ]);
-            final output = res.stdout
-                .toString()
-                .trim()
-                .split('\n')
-                .map((s) => s.trim())
-                .toList();
-            final list = <Map<String, dynamic>>[];
-            for (int i = 0; i < output.length; i += 2) {
-              if (i + 1 < output.length) {
-                list.add({'value': output[i], 'score': output[i + 1]});
-              }
-            }
-            fullValue = const JsonEncoder.withIndent('  ').convert(list);
-          }
-        }
-      }
-
-      if (mounted) {
-        setState(() {
-          _type = type;
-          if (fullValue.isNotEmpty) {
-            _valueController.text = fullValue;
-          }
-        });
+      final fullValue = await ref
+          .read(redisProvider.notifier)
+          .preview(widget.engine, widget.dbIndex, widget.initialKey!, _type);
+      if (mounted && !_valueEdited && fullValue.isNotEmpty) {
+        _valueController.text = fullValue;
       }
     } catch (e) {
       AppLogger.error('Error fetching full value: $e');
@@ -330,6 +196,7 @@ class _AddRedisKeyModalState extends ConsumerState<AddRedisKeyModal> {
                     ),
                     AppTextField(
                       controller: _valueController,
+                      onChanged: (_) => _valueEdited = true,
                       hint: 'Enter string value',
                       maxLines: 8,
                       enabled: !_isReadOnly,

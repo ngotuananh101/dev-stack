@@ -1,29 +1,33 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:archive/archive.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
+
 import '../../../core/config/app_config.dart';
 
-final tunnelDownloaderServiceProvider = Provider<TunnelDownloaderService>((
-  ref,
-) {
-  return TunnelDownloaderService();
-});
-
 class TunnelDownloaderService {
-  final String Function() _baseDirResolver;
-  final bool Function() _isWindowsResolver;
-  final Dio _dio;
-
   TunnelDownloaderService({
     String Function()? baseDirResolver,
     bool Function()? isWindowsResolver,
     Dio? dio,
+    Future<ProcessResult> Function(String executable, List<String> arguments)?
+    runProcess,
   }) : _baseDirResolver = baseDirResolver ?? (() => AppConfig.baseDir),
        _isWindowsResolver = isWindowsResolver ?? (() => Platform.isWindows),
-       _dio = dio ?? Dio();
+       _dio = dio ?? Dio(),
+       _runProcess = runProcess ?? Process.run;
+
+  final String Function() _baseDirResolver;
+  final bool Function() _isWindowsResolver;
+  final Dio _dio;
+  final Future<ProcessResult> Function(
+    String executable,
+    List<String> arguments,
+  )
+  _runProcess;
+  int _requestCounter = 0;
 
   String get tunnelsDir => p.join(_baseDirResolver(), 'bin', 'tunnels');
 
@@ -77,7 +81,16 @@ class TunnelDownloaderService {
 
     final url = getDownloadUrl(provider);
     final isArchive = url.endsWith('.zip') || url.endsWith('.tgz');
-    final tempPath = p.join(tunnelsDir, '$provider.download');
+    final requestId = ++_requestCounter;
+    final tempPath = p.join(tunnelsDir, '.$provider.download.$requestId');
+    final stagingPaths = <String>{};
+
+    Future<void> deleteIfExists(String path) async {
+      final file = File(path);
+      if (await file.exists()) {
+        await file.delete();
+      }
+    }
 
     try {
       await client.download(
@@ -92,18 +105,18 @@ class TunnelDownloaderService {
       );
 
       final downloadedFile = File(tempPath);
+      if (!await downloadedFile.exists() ||
+          await downloadedFile.length() == 0) {
+        throw StateError('Downloaded tunnel binary is empty');
+      }
 
-      if (!isArchive) {
-        // Direct executable (e.g. cloudflared)
-        final targetFile = File(targetPath);
-        if (await targetFile.exists()) {
-          await targetFile.delete();
-        }
-        await downloadedFile.rename(targetPath);
-      } else {
-        // Archive (e.g. ngrok .zip or .tgz)
+      String readyPath = tempPath;
+
+      if (isArchive) {
+        // Archive (e.g. ngrok .zip or .tgz). Extract to a request-owned file
+        // and validate the entry before touching the working executable.
         final bytes = await downloadedFile.readAsBytes();
-        Archive archive;
+        final Archive archive;
         if (url.endsWith('.zip')) {
           archive = ZipDecoder().decodeBytes(bytes);
         } else {
@@ -126,37 +139,103 @@ class TunnelDownloaderService {
           );
         }
 
-        final targetFile = File(targetPath);
         final rawContent = binFile.content;
         // ignore: unnecessary_type_check
         final content = rawContent is List<int>
             ? rawContent
             // ignore: dead_code
             : utf8.encode(rawContent.toString());
-        await targetFile.writeAsBytes(content);
+        if (content.isEmpty) {
+          throw StateError('Extracted tunnel binary is empty');
+        }
+
+        final stagePath = '$tempPath.extracted';
+        stagingPaths.add(stagePath);
+        await File(stagePath).writeAsBytes(content, flush: true);
+        readyPath = stagePath;
+
         if (await downloadedFile.exists()) {
           await downloadedFile.delete();
         }
       }
 
-      // Ensure executable permissions on Linux
+      // Set permissions on the staged file before promotion so a failure
+      // cannot leave the previous executable partially replaced.
       if (!_isWindowsResolver()) {
-        final result = await Process.run('chmod', ['+x', targetPath]);
-        if (result.exitCode != 0) {
-          throw ProcessException(
-            'chmod',
-            ['+x', targetPath],
-            result.stderr.toString(),
-            result.exitCode,
-          );
+        await _ensureExecutable(readyPath);
+      }
+
+      await _promote(readyPath, targetPath, isWindows: _isWindowsResolver());
+      stagingPaths.remove(readyPath);
+    } catch (e) {
+      for (final path in <String>{tempPath, ...stagingPaths}) {
+        try {
+          await deleteIfExists(path);
+        } catch (_) {
+          // Cleanup is best-effort; preserve the original error.
         }
       }
-    } catch (e) {
-      final tempFile = File(tempPath);
-      if (await tempFile.exists()) {
-        await tempFile.delete();
+      rethrow;
+    }
+  }
+
+  Future<void> _ensureExecutable(String path) async {
+    final result = await _runProcess('chmod', ['+x', path]);
+    if (result.exitCode != 0) {
+      throw ProcessException(
+        'chmod',
+        ['+x', path],
+        result.stderr.toString(),
+        result.exitCode,
+      );
+    }
+  }
+
+  Future<void> _promote(
+    String sourcePath,
+    String targetPath, {
+    required bool isWindows,
+  }) async {
+    final source = File(sourcePath);
+    final target = File(targetPath);
+
+    if (!isWindows) {
+      // rename(2) replaces the destination atomically on POSIX and leaves the
+      // previous inode untouched if the rename itself fails.
+      await source.rename(targetPath);
+      return;
+    }
+
+    String? backupPath;
+    if (await target.exists()) {
+      final candidate =
+          '$targetPath.old.${DateTime.now().microsecondsSinceEpoch}';
+      await target.rename(candidate);
+      backupPath = candidate;
+    }
+
+    try {
+      await source.rename(targetPath);
+    } catch (_) {
+      if (backupPath != null) {
+        final backup = File(backupPath);
+        if (await backup.exists()) {
+          try {
+            await backup.rename(targetPath);
+          } catch (_) {
+            // Keep the original promotion error; the backup remains for
+            // recovery if restoration also failed.
+          }
+        }
       }
       rethrow;
+    }
+
+    if (backupPath != null) {
+      final backup = File(backupPath);
+      if (await backup.exists()) {
+        await backup.delete();
+      }
     }
   }
 }

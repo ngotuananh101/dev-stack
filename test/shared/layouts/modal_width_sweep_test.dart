@@ -1,7 +1,7 @@
+import 'package:dev_stack/app/providers/apps_bindings.dart';
 import 'package:dev_stack/core/database/app_database.dart';
 import 'package:dev_stack/core/database/app_database_provider.dart';
 import 'package:dev_stack/core/theme/app_theme.dart';
-import 'package:dev_stack/features/apps/data/apps_provider.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
 import 'package:dev_stack/features/apps/presentation/widgets/app_settings_modal.dart';
 import 'package:dev_stack/features/apps/presentation/widgets/app_version_modal.dart';
@@ -11,14 +11,21 @@ import 'package:dev_stack/features/cron/presentation/widgets/cron_form_modal.dar
 import 'package:dev_stack/features/databases/presentation/widgets/add_database_modal.dart';
 import 'package:dev_stack/features/databases/presentation/widgets/add_redis_key_modal.dart';
 import 'package:dev_stack/features/settings/presentation/widgets/system_info_modal.dart';
-import 'package:dev_stack/features/sites/domain/batch_models.dart';
+import 'package:dev_stack/shared/utils/batch_models.dart';
 import 'package:dev_stack/features/sites/domain/site_model.dart';
+import 'package:dev_stack/features/sites/domain/site_php_option.dart';
+import 'package:dev_stack/features/sites/presentation/providers/sites_controller.dart';
+import 'package:dev_stack/features/sites/presentation/providers/sites_dependencies.dart';
 import 'package:dev_stack/features/sites/presentation/widgets/add_site_modal.dart';
 import 'package:dev_stack/features/sites/presentation/widgets/batch_progress_dialog.dart';
 import 'package:dev_stack/features/sites/presentation/widgets/edit_site_modal.dart';
 import 'package:dev_stack/features/sites/presentation/widgets/site_logs_modal.dart';
 import 'package:dev_stack/features/sites/presentation/widgets/site_tunnel_dialog.dart';
+import '../../helpers/site_runtime_fixture.dart';
 import 'package:dev_stack/features/supervisor/presentation/widgets/program_form_modal.dart';
+import 'package:dev_stack/features/tunnels/domain/tunnel_model.dart';
+import 'package:dev_stack/features/tunnels/domain/tunnel_session.dart';
+import 'package:dev_stack/features/tunnels/presentation/providers/tunnels_dependencies.dart';
 import 'package:dev_stack/features/tunnels/presentation/widgets/create_tunnel_modal.dart';
 import 'package:dev_stack/features/tunnels/presentation/widgets/tunnel_qr_modal.dart';
 import 'package:dev_stack/features/tunnels/presentation/widgets/tunnel_logs_modal.dart';
@@ -27,12 +34,33 @@ import 'package:dev_stack/shared/widgets/app_text_field.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
-class _StaticAppsNotifier extends Apps {
-  @override
-  Future<List<AppModel>> build() async => const [];
-}
+import '../../helpers/offline_app_ports.dart';
+
+/// Modal fixtures never download the catalog: the offline feed fails like a
+/// dead network, and the refresh paths swallow it.
+final RecordingOfflineCatalogFeed _offlineFeed = RecordingOfflineCatalogFeed();
+
+/// The typed projections the Sites/Tunnels forms read. Both empty keeps every
+/// modal building without the app composition, a database or a process.
+List<Override> _modalProjections() => [
+  ...appsOverrides(feed: _offlineFeed, logInfo: (_) {}),
+  sitePhpOptionsSourceProvider.overrideWithValue(
+    const AsyncValue.data(<SitePhpOption>[]),
+  ),
+  siteWebserverAvailabilitySourceProvider.overrideWithValue(
+    (nginx: false, apache: false, caddy: false),
+  ),
+  tunnelSiteDomainOptionsSourceProvider.overrideWithValue(
+    const AsyncValue.data(<String>[]),
+  ),
+  siteTunnelListProvider.overrideWithValue(
+    const AsyncValue.data(<TunnelModel>[]),
+  ),
+  siteTunnelSessionsProvider.overrideWithValue(const <int, TunnelSession>{}),
+];
 
 void main() {
   late AppDatabase db;
@@ -61,7 +89,7 @@ void main() {
   );
   final modals = <String, Widget Function()>{
     'app version': () =>
-        AppVersionModal(app: app, onInstall: () {}, onClose: () {}),
+        AppVersionModal(app: app, onInstall: (_) {}, onClose: () {}),
     'app settings': () => AppSettingsModal(app: app, onClose: () {}),
     'pyenv manage': () => PyenvManageModal(app: app, onClose: () {}),
     'service logs': () => ServiceLogsModal(app: app, onClose: () {}),
@@ -105,7 +133,8 @@ void main() {
         ProviderScope(
           overrides: [
             appDatabaseProvider.overrideWithValue(db),
-            appsProvider.overrideWith(_StaticAppsNotifier.new),
+            ...siteRuntimeOverrides(),
+            ..._modalProjections(),
           ],
           child: MaterialApp(
             theme: AppTheme.darkTheme,
@@ -156,7 +185,8 @@ void main() {
           ProviderScope(
             overrides: [
               appDatabaseProvider.overrideWithValue(db),
-              appsProvider.overrideWith(_StaticAppsNotifier.new),
+              ...siteRuntimeOverrides(),
+              ..._modalProjections(),
             ],
             child: MaterialApp(home: Scaffold(body: entry.value())),
           ),

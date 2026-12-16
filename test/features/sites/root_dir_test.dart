@@ -1,19 +1,19 @@
-import 'package:dev_stack/features/sites/data/sites_provider.dart';
+import 'package:dev_stack/features/sites/domain/site_validators.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  group('Sites.validateRootDir', () {
+  group('validateSiteRootDir', () {
     test('accepts plain Windows paths', () {
       expect(
-        Sites.validateRootDir(r'C:\Projects\my-site'),
+        validateSiteRootDir(r'C:\Projects\my-site'),
         r'C:\Projects\my-site',
       );
-      expect(Sites.validateRootDir('D:/web/site'), 'D:/web/site');
+      expect(validateSiteRootDir('D:/web/site'), 'D:/web/site');
     });
 
     test('rejects a double-quote that would break out of the directive', () {
       expect(
-        () => Sites.validateRootDir(
+        () => validateSiteRootDir(
           r'C:\x" \n location /secrets { alias /; \n #',
         ),
         throwsA(isA<ArgumentError>()),
@@ -22,22 +22,22 @@ void main() {
 
     test('rejects newlines and control characters', () {
       expect(
-        () => Sites.validateRootDir('C:\\x\nbad'),
+        () => validateSiteRootDir('C:\\x\nbad'),
         throwsA(isA<ArgumentError>()),
       );
       expect(
-        () => Sites.validateRootDir('C:\\x\rbad'),
+        () => validateSiteRootDir('C:\\x\rbad'),
         throwsA(isA<ArgumentError>()),
       );
     });
 
     test('rejects empty path', () {
-      expect(() => Sites.validateRootDir(''), throwsA(isA<ArgumentError>()));
+      expect(() => validateSiteRootDir(''), throwsA(isA<ArgumentError>()));
     });
 
     test('rejects overlong path', () {
       expect(
-        () => Sites.validateRootDir('C:\\${'a' * 300}'),
+        () => validateSiteRootDir('C:\\${'a' * 300}'),
         throwsA(isA<ArgumentError>()),
       );
     });

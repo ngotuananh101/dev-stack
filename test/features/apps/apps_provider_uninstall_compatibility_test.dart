@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:dev_stack/app/providers/apps_bindings.dart';
 import 'package:dev_stack/core/config/app_config.dart';
 import 'package:dev_stack/core/services/log_service.dart';
 import 'package:dev_stack/features/apps/data/app_installer_service.dart';
@@ -73,6 +74,7 @@ void main() {
     });
     container = ProviderContainer.test(
       overrides: [
+        ...appsOverrides(logInfo: (_) {}),
         appsRepositoryProvider.overrideWith((ref) async => repository),
         appInstallerServiceProvider.overrideWithValue(
           AppInstallerService(LogService(), testRef()),

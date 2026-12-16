@@ -3,15 +3,18 @@ import 'package:sqlite3/sqlite3.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/database/sqlite_values.dart';
 import '../domain/cron_job.dart';
+import '../domain/cron_job_store.dart';
 
-final class SqliteCronStore {
+final class SqliteCronStore implements CronJobStore {
   final AppDatabase _db;
 
   SqliteCronStore(this._db);
 
+  @override
   List<CronJob> list() =>
       _db.select('SELECT * FROM cron_jobs ORDER BY id').map(_decode).toList();
 
+  @override
   Stream<List<CronJob>> watch() => _db.watch('cron_jobs', list);
 
   CronJob? get(int id) => _db
@@ -19,6 +22,7 @@ final class SqliteCronStore {
       .map(_decode)
       .firstOrNull;
 
+  @override
   CronJob save(CronJob job) => _db.write(() {
     final config = [
       job.name,
@@ -53,6 +57,7 @@ UPDATE cron_jobs SET name = ?, schedule = ?, command = ?, working_dir = ?,
     return _decode(rows.single);
   });
 
+  @override
   bool updateRunSummary(
     int id, {
     required DateTime at,
@@ -69,6 +74,7 @@ UPDATE cron_jobs SET last_run_at = ?, last_status = ?, last_exit_code = ? WHERE 
         0,
   );
 
+  @override
   void delete(int id) => _db.write(() {
     _db.execute('DELETE FROM cron_jobs WHERE id = ?', [id]);
   });

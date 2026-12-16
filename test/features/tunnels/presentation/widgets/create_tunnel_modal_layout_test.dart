@@ -1,7 +1,7 @@
-import 'package:dev_stack/features/apps/data/apps_provider.dart';
-import 'package:dev_stack/features/apps/domain/app_model.dart';
-import 'package:dev_stack/features/sites/data/sites_provider.dart';
-import 'package:dev_stack/features/sites/domain/site_model.dart';
+import 'dart:async';
+
+import 'package:dev_stack/features/tunnels/domain/tunnel_model.dart';
+import 'package:dev_stack/features/tunnels/presentation/providers/tunnels_controller.dart';
 import 'package:dev_stack/features/tunnels/presentation/widgets/create_tunnel_modal.dart';
 import 'package:dev_stack/shared/widgets/app_button.dart';
 import 'package:dev_stack/shared/widgets/app_modal_header.dart';
@@ -10,17 +10,53 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-class _StaticAppsNotifier extends Apps {
-  @override
-  Future<List<AppModel>> build() => Future.value([]);
+/// Records the form's save intent and returns a distinct persisted row, so the
+/// test can prove the modal pops the submitted draft and not that row.
+class _RecordingSave {
+  final List<TunnelModel> saved = [];
+  Object? error;
+  TunnelModel? persisted;
+
+  Future<TunnelModel> call(TunnelModel tunnel) async {
+    saved.add(tunnel);
+    final failure = error;
+    if (failure != null) throw failure;
+    return persisted ?? tunnel;
+  }
 }
 
-class _StaticSitesNotifier extends Sites {
-  final List<SiteModel> _sites;
-  _StaticSitesNotifier(this._sites);
+TunnelModel _draft() => TunnelModel(
+  name: 'myproject.test',
+  provider: 'cloudflare',
+  targetType: 'site',
+  targetSiteDomain: 'myproject.test',
+  targetPort: 80,
+);
+
+/// Hosts the modal through showDialog so its `pop(draft)` result is observable.
+class _ModalHost extends StatelessWidget {
+  final TunnelModel? initial;
+  final void Function(TunnelModel? result) onResult;
+
+  const _ModalHost({required this.onResult, this.initial});
 
   @override
-  Future<List<SiteModel>> build() => Future.value(_sites);
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: ElevatedButton(
+          onPressed: () async {
+            final result = await showDialog<TunnelModel>(
+              context: context,
+              builder: (context) => CreateTunnelModal(initialTunnel: initial),
+            );
+            onResult(result);
+          },
+          child: const Text('Open'),
+        ),
+      ),
+    );
+  }
 }
 
 void main() {
@@ -35,20 +71,12 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(1080, 720));
       addTearDown(() => tester.binding.setSurfaceSize(const Size(800, 600)));
 
-      final testSites = [
-        SiteModel(
-          id: 1,
-          domain: 'mysite.test',
-          rootDir: 'C:\\Projects\\mysite',
-          siteType: 'php',
-        ),
-      ];
-
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            appsProvider.overrideWith(() => _StaticAppsNotifier()),
-            sitesProvider.overrideWith(() => _StaticSitesNotifier(testSites)),
+            tunnelSiteDomainOptionsProvider.overrideWithValue(
+              const AsyncValue.data(['mysite.test']),
+            ),
           ],
           child: const MaterialApp(home: Scaffold(body: CreateTunnelModal())),
         ),
@@ -84,6 +112,110 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Target Port'), findsOneWidget);
+    });
+  });
+
+  group('CreateTunnelModal submission', () {
+    Future<TunnelModel?> openAndSave(
+      WidgetTester tester,
+      _RecordingSave save,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1080, 720));
+      addTearDown(() => tester.binding.setSurfaceSize(const Size(800, 600)));
+
+      TunnelModel? result;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            tunnelSiteDomainOptionsProvider.overrideWithValue(
+              const AsyncValue.data(['mysite.test']),
+            ),
+            tunnelSaveProvider.overrideWithValue(save.call),
+          ],
+          child: MaterialApp(
+            home: _ModalHost(
+              initial: _draft()..id = 7,
+              onResult: (value) => result = value,
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save Changes'));
+      await tester.pumpAndSettle();
+      return result;
+    }
+
+    testWidgets('pops the submitted draft, not the persisted row', (
+      tester,
+    ) async {
+      final save = _RecordingSave()
+        ..persisted = TunnelModel(
+          id: 42,
+          name: 'myproject.test',
+          provider: 'cloudflare',
+          targetType: 'site',
+          targetSiteDomain: 'myproject.test',
+          targetPort: 80,
+        );
+
+      final result = await openAndSave(tester, save);
+
+      // The manager saw the submitted draft, with its existing identity.
+      expect(save.saved.single.id, 7);
+      expect(save.saved.single.targetSiteDomain, 'myproject.test');
+
+      // The form retires with the draft it built, not the stored row.
+      expect(result?.id, 7);
+      expect(result?.targetSiteDomain, 'myproject.test');
+      expect(find.text('Save Changes'), findsNothing);
+    });
+
+    testWidgets('a save throw leaves the form open with its draft', (
+      tester,
+    ) async {
+      final failure = StateError('store unavailable');
+      final save = _RecordingSave()..error = failure;
+
+      final errors = <Object>[];
+      TunnelModel? result;
+      var popped = false;
+      await tester.binding.setSurfaceSize(const Size(1080, 720));
+      addTearDown(() => tester.binding.setSurfaceSize(const Size(800, 600)));
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            tunnelSiteDomainOptionsProvider.overrideWithValue(
+              const AsyncValue.data(['mysite.test']),
+            ),
+            tunnelSaveProvider.overrideWithValue(save.call),
+          ],
+          child: MaterialApp(
+            home: _ModalHost(
+              initial: _draft()..id = 7,
+              onResult: (value) {
+                popped = true;
+                result = value;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      await runZonedGuarded(() async {
+        await tester.tap(find.text('Save Changes'));
+        await tester.pumpAndSettle();
+        await tester.idle();
+      }, (error, stack) => errors.add(error));
+
+      expect(errors, [same(failure)]);
+      expect(popped, isFalse);
+      expect(result, isNull);
+      expect(find.text('Save Changes'), findsOneWidget);
     });
   });
 }

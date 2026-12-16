@@ -1,13 +1,24 @@
 import 'package:dev_stack/core/database/app_database.dart';
 import 'package:dev_stack/core/database/app_database_provider.dart';
+import 'package:dev_stack/features/apps/data/app_php_extensions_adapter.dart';
 import 'package:dev_stack/features/apps/data/apps_provider.dart';
+import 'package:dev_stack/features/apps/domain/app_editor_files.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
+import 'package:dev_stack/features/apps/domain/pyenv.dart';
+import 'package:dev_stack/features/apps/presentation/providers/apps_controller.dart';
 import 'package:dev_stack/features/apps/presentation/widgets/app_settings_modal.dart';
 import 'package:dev_stack/features/apps/presentation/widgets/pyenv_manage_modal.dart';
 import 'package:dev_stack/features/databases/presentation/widgets/add_database_modal.dart';
 import 'package:dev_stack/features/databases/presentation/widgets/add_redis_key_modal.dart';
-import 'package:dev_stack/features/sites/domain/batch_models.dart';
+import 'package:dev_stack/shared/utils/batch_models.dart';
 import 'package:dev_stack/features/sites/domain/site_model.dart';
+import 'package:dev_stack/features/sites/domain/site_php_option.dart';
+import 'package:dev_stack/features/sites/domain/site_webserver_availability.dart';
+import 'package:dev_stack/features/sites/presentation/providers/sites_controller.dart';
+import 'package:dev_stack/features/sites/presentation/providers/sites_dependencies.dart';
+import 'package:dev_stack/features/tunnels/domain/tunnel_model.dart';
+import 'package:dev_stack/features/tunnels/domain/tunnel_session.dart';
+import 'package:dev_stack/features/tunnels/presentation/providers/tunnels_dependencies.dart';
 import 'package:dev_stack/features/sites/presentation/widgets/add_site_modal.dart';
 import 'package:dev_stack/features/sites/presentation/widgets/batch_progress_dialog.dart';
 import 'package:dev_stack/features/sites/presentation/widgets/edit_site_modal.dart';
@@ -17,8 +28,65 @@ import 'package:dev_stack/features/tunnels/presentation/widgets/tunnel_qr_modal.
 import 'package:dev_stack/shared/widgets/app_modal_header.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+/// The typed projections the Sites forms read; both empty keeps the headers
+/// rendering without standing up the whole composition.
+AsyncValue<List<SitePhpOption>> _phpOptions() =>
+    const AsyncValue.data(<SitePhpOption>[]);
+
+SiteWebserverAvailability _availability() =>
+    (nginx: false, apache: false, caddy: false);
+
+/// Bind the Sites projections and the Tunnels site-domain projection the
+/// CreateTunnelModal reads. No process or host state is involved.
+List<Override> _projections() => [
+  sitePhpOptionsSourceProvider.overrideWithValue(_phpOptions()),
+  siteWebserverAvailabilitySourceProvider.overrideWithValue(_availability()),
+  tunnelSiteDomainOptionsSourceProvider.overrideWithValue(
+    const AsyncValue.data(<String>[]),
+  ),
+  siteTunnelListProvider.overrideWithValue(const AsyncValue.data(<TunnelModel>[])),
+  siteTunnelSessionsProvider.overrideWithValue(const <int, TunnelSession>{}),
+];
+
+/// An editor port with no file behind it: the header tests never open one.
+final class _NoEditorFiles implements AppEditorFiles {
+  const _NoEditorFiles();
+
+  @override
+  String? configPath(AppModel app) => null;
+
+  @override
+  Future<AppConfigFile> read(String path) async =>
+      throw AppConfigFileMissingException(path);
+
+  @override
+  Future<bool> write(String path, String content) async => false;
+}
+
+/// A pyenv port with no installed version and no process behind it.
+final class _StaticPyenv implements AppPyenv {
+  const _StaticPyenv();
+
+  @override
+  Future<AppPyenvState> readState() async =>
+      const AppPyenvState(installedVersions: [], activeVersion: null);
+
+  @override
+  Future<List<String>> getInstallableVersions() async => const [];
+
+  @override
+  Future<void> installVersion(String version) async {}
+
+  @override
+  Future<void> uninstallVersion(String version) async {}
+
+  @override
+  Future<void> globalVersion(String version) async {}
+}
 
 class _StaticAppsNotifier extends Apps {
   final List<AppModel> _apps;
@@ -46,6 +114,14 @@ void main() {
           overrides: [
             appDatabaseProvider.overrideWithValue(db),
             appsProvider.overrideWith(() => _StaticAppsNotifier([])),
+            // Minimal Apps ports for the two modals under test: no config file,
+            // no pyenv process.
+            appEditorFilesProvider.overrideWithValue(const _NoEditorFiles()),
+            appPhpExtensionsProvider.overrideWith(
+              (ref) => AppPhpExtensionsAdapter(ref),
+            ),
+            appPyenvProvider.overrideWithValue(const _StaticPyenv()),
+            ..._projections(),
           ],
           child: const MaterialApp(home: Scaffold(body: AddSiteModal())),
         ),
@@ -77,6 +153,14 @@ void main() {
           overrides: [
             appDatabaseProvider.overrideWithValue(db),
             appsProvider.overrideWith(() => _StaticAppsNotifier([])),
+            // Minimal Apps ports for the two modals under test: no config file,
+            // no pyenv process.
+            appEditorFilesProvider.overrideWithValue(const _NoEditorFiles()),
+            appPhpExtensionsProvider.overrideWith(
+              (ref) => AppPhpExtensionsAdapter(ref),
+            ),
+            appPyenvProvider.overrideWithValue(const _StaticPyenv()),
+            ..._projections(),
           ],
           child: MaterialApp(
             home: Scaffold(
@@ -110,6 +194,14 @@ void main() {
           overrides: [
             appDatabaseProvider.overrideWithValue(db),
             appsProvider.overrideWith(() => _StaticAppsNotifier([])),
+            // Minimal Apps ports for the two modals under test: no config file,
+            // no pyenv process.
+            appEditorFilesProvider.overrideWithValue(const _NoEditorFiles()),
+            appPhpExtensionsProvider.overrideWith(
+              (ref) => AppPhpExtensionsAdapter(ref),
+            ),
+            appPyenvProvider.overrideWithValue(const _StaticPyenv()),
+            ..._projections(),
           ],
           child: MaterialApp(
             home: Scaffold(
@@ -144,6 +236,14 @@ void main() {
           overrides: [
             appDatabaseProvider.overrideWithValue(db),
             appsProvider.overrideWith(() => _StaticAppsNotifier([])),
+            // Minimal Apps ports for the two modals under test: no config file,
+            // no pyenv process.
+            appEditorFilesProvider.overrideWithValue(const _NoEditorFiles()),
+            appPhpExtensionsProvider.overrideWith(
+              (ref) => AppPhpExtensionsAdapter(ref),
+            ),
+            appPyenvProvider.overrideWithValue(const _StaticPyenv()),
+            ..._projections(),
           ],
           child: MaterialApp(
             home: Scaffold(
@@ -178,6 +278,14 @@ void main() {
           overrides: [
             appDatabaseProvider.overrideWithValue(db),
             appsProvider.overrideWith(() => _StaticAppsNotifier([])),
+            // Minimal Apps ports for the two modals under test: no config file,
+            // no pyenv process.
+            appEditorFilesProvider.overrideWithValue(const _NoEditorFiles()),
+            appPhpExtensionsProvider.overrideWith(
+              (ref) => AppPhpExtensionsAdapter(ref),
+            ),
+            appPyenvProvider.overrideWithValue(const _StaticPyenv()),
+            ..._projections(),
           ],
           child: MaterialApp(
             home: Scaffold(
@@ -211,6 +319,14 @@ void main() {
           overrides: [
             appDatabaseProvider.overrideWithValue(db),
             appsProvider.overrideWith(() => _StaticAppsNotifier([])),
+            // Minimal Apps ports for the two modals under test: no config file,
+            // no pyenv process.
+            appEditorFilesProvider.overrideWithValue(const _NoEditorFiles()),
+            appPhpExtensionsProvider.overrideWith(
+              (ref) => AppPhpExtensionsAdapter(ref),
+            ),
+            appPyenvProvider.overrideWithValue(const _StaticPyenv()),
+            ..._projections(),
           ],
           child: MaterialApp(
             home: Scaffold(
@@ -243,6 +359,14 @@ void main() {
           overrides: [
             appDatabaseProvider.overrideWithValue(db),
             appsProvider.overrideWith(() => _StaticAppsNotifier([])),
+            // Minimal Apps ports for the two modals under test: no config file,
+            // no pyenv process.
+            appEditorFilesProvider.overrideWithValue(const _NoEditorFiles()),
+            appPhpExtensionsProvider.overrideWith(
+              (ref) => AppPhpExtensionsAdapter(ref),
+            ),
+            appPyenvProvider.overrideWithValue(const _StaticPyenv()),
+            ..._projections(),
           ],
           child: const MaterialApp(home: Scaffold(body: CreateTunnelModal())),
         ),
@@ -295,6 +419,14 @@ void main() {
           overrides: [
             appDatabaseProvider.overrideWithValue(db),
             appsProvider.overrideWith(() => _StaticAppsNotifier([])),
+            // Minimal Apps ports for the two modals under test: no config file,
+            // no pyenv process.
+            appEditorFilesProvider.overrideWithValue(const _NoEditorFiles()),
+            appPhpExtensionsProvider.overrideWith(
+              (ref) => AppPhpExtensionsAdapter(ref),
+            ),
+            appPyenvProvider.overrideWithValue(const _StaticPyenv()),
+            ..._projections(),
           ],
           child: MaterialApp(
             home: Scaffold(body: SiteTunnelDialog(site: site)),

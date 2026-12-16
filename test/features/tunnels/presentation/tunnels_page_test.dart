@@ -1,16 +1,23 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:dev_stack/features/tunnels/presentation/tunnels_page.dart';
-import 'package:dev_stack/features/tunnels/data/tunnels_provider.dart';
+import 'package:dev_stack/features/tunnels/presentation/providers/tunnels_controller.dart';
 import 'package:dev_stack/features/tunnels/domain/tunnel_model.dart';
 import 'package:dev_stack/features/tunnels/domain/tunnel_session.dart';
-import 'package:dio/dio.dart';
+import 'package:dev_stack/app/providers/tunnels_bindings.dart';
+import 'package:dev_stack/core/database/app_database.dart';
+import 'package:dev_stack/core/database/app_database_provider.dart';
+import 'package:dev_stack/features/tunnels/application/tunnel_process.dart';
+import 'package:dev_stack/features/tunnels/data/sqlite_tunnels_store.dart';
 import 'package:toastification/toastification.dart';
-import 'package:dev_stack/features/tunnels/data/tunnel_downloader_service.dart';
 import 'package:dev_stack/shared/widgets/app_button.dart';
+
+import '../support/tunnel_fakes.dart';
 
 void main() {
   testWidgets('TunnelsPage renders header and empty state', (tester) async {
@@ -24,19 +31,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          tunnelsStreamProvider.overrideWith((ref) => Stream.value([])),
-          tunnelSessionsProvider.overrideWith(
-            () => TunnelSessionsNotifierMock({}),
-          ),
-        ],
-        child: const MaterialApp(home: Scaffold(body: TunnelsPage())),
-      ),
-    );
-
-    await tester.pumpAndSettle();
+    await _pumpTunnelsPage(tester);
     expect(find.text('Tunnels'), findsOneWidget);
     expect(find.text('New Tunnel'), findsOneWidget);
     expect(find.text('No tunnels configured yet'), findsOneWidget);
@@ -62,9 +57,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          tunnelsStreamProvider.overrideWith(
-            (ref) => Stream.value([mockTunnel]),
-          ),
+          ..._testScope(tunnelsStream: Stream.value([mockTunnel])).overrides,
           tunnelSessionsProvider.overrideWith(
             () => TunnelSessionsNotifierMock({
               10: const TunnelSession(
@@ -87,8 +80,8 @@ void main() {
   testWidgets('Update cloudflared button downloads the latest binary', (
     tester,
   ) async {
-    final downloader = FakeTunnelDownloader();
-    await pumpTunnelsPage(tester, downloader: downloader);
+    final binaries = _RecordingBinaries();
+    await _pumpTunnelsPage(tester, binaries: binaries);
 
     // Both Update buttons sit in the header, left of New Tunnel.
     final cloudflaredPos = tester.getTopLeft(
@@ -106,7 +99,7 @@ void main() {
     await tester.tap(find.widgetWithText(AppButton, 'Update cloudflared'));
     await settleToast(tester);
 
-    expect(downloader.downloadedProviders, ['cloudflare']);
+    expect(binaries.downloadedProviders, ['cloudflare']);
     expect(
       find.text('cloudflared updated to the latest version'),
       findsOneWidget,
@@ -118,26 +111,20 @@ void main() {
   testWidgets('Update does not download while a Cloudflare tunnel is running', (
     tester,
   ) async {
-    final downloader = FakeTunnelDownloader();
+    final binaries = _RecordingBinaries();
     final tunnel = TunnelModel(
-      id: 10,
       name: 'Shop',
       provider: 'cloudflare',
       targetPort: 80,
     );
-    await pumpTunnelsPage(
-      tester,
-      tunnels: [tunnel],
-      sessions: {
-        10: const TunnelSession(tunnelId: 10, status: TunnelStatus.running),
-      },
-      downloader: downloader,
-    );
+    final scope = _testScope(tunnels: [tunnel], binaries: binaries);
+    await scope.start(tunnel, TunnelStatus.running);
+    await _pumpTunnelsPage(tester, scope: scope);
 
     await tester.tap(find.widgetWithText(AppButton, 'Update cloudflared'));
     await settleToast(tester);
 
-    expect(downloader.downloadedProviders, isEmpty);
+    expect(binaries.downloadedProviders, isEmpty);
     expect(
       find.text('Stop the running Cloudflare tunnel first, then update.'),
       findsOneWidget,
@@ -149,7 +136,7 @@ void main() {
     await tester.tap(find.widgetWithText(AppButton, 'Update ngrok'));
     await settleToast(tester);
 
-    expect(downloader.downloadedProviders, ['ngrok']);
+    expect(binaries.downloadedProviders, ['ngrok']);
     expect(find.text('ngrok updated to the latest version'), findsOneWidget);
 
     await drainToastTimers(tester);
@@ -158,29 +145,23 @@ void main() {
   testWidgets(
     'Update does not download while a Cloudflare tunnel is downloading its binary',
     (tester) async {
-      final downloader = FakeTunnelDownloader();
+      final binaries = _RecordingBinaries();
       final tunnel = TunnelModel(
-        id: 10,
         name: 'Shop',
         provider: 'cloudflare',
         targetPort: 80,
       );
-      await pumpTunnelsPage(
-        tester,
-        tunnels: [tunnel],
-        sessions: {
-          10: const TunnelSession(
-            tunnelId: 10,
-            status: TunnelStatus.downloadingBinary,
-          ),
-        },
-        downloader: downloader,
-      );
+      final ready = Completer<bool>();
+      addTearDown(() => ready.complete(true));
+      binaries.readiness = ready.future;
+      final scope = _testScope(tunnels: [tunnel], binaries: binaries);
+      await scope.start(tunnel, TunnelStatus.downloadingBinary);
+      await _pumpTunnelsPage(tester, scope: scope);
 
       await tester.tap(find.widgetWithText(AppButton, 'Update cloudflared'));
       await settleToast(tester);
 
-      expect(downloader.downloadedProviders, isEmpty);
+      expect(binaries.downloadedProviders, isEmpty);
       expect(
         find.text('Stop the running Cloudflare tunnel first, then update.'),
         findsOneWidget,
@@ -193,29 +174,20 @@ void main() {
   testWidgets(
     'Update does not download while a Cloudflare tunnel is connecting',
     (tester) async {
-      final downloader = FakeTunnelDownloader();
+      final binaries = _RecordingBinaries();
       final tunnel = TunnelModel(
-        id: 10,
         name: 'Shop',
         provider: 'cloudflare',
         targetPort: 80,
       );
-      await pumpTunnelsPage(
-        tester,
-        tunnels: [tunnel],
-        sessions: {
-          10: const TunnelSession(
-            tunnelId: 10,
-            status: TunnelStatus.connecting,
-          ),
-        },
-        downloader: downloader,
-      );
+      final scope = _testScope(tunnels: [tunnel], binaries: binaries);
+      await scope.start(tunnel, TunnelStatus.connecting);
+      await _pumpTunnelsPage(tester, scope: scope);
 
       await tester.tap(find.widgetWithText(AppButton, 'Update cloudflared'));
       await settleToast(tester);
 
-      expect(downloader.downloadedProviders, isEmpty);
+      expect(binaries.downloadedProviders, isEmpty);
       expect(
         find.text('Stop the running Cloudflare tunnel first, then update.'),
         findsOneWidget,
@@ -228,8 +200,8 @@ void main() {
   testWidgets('Update shows an error dialog when the download fails', (
     tester,
   ) async {
-    final downloader = FakeTunnelDownloader(shouldThrow: true);
-    await pumpTunnelsPage(tester, downloader: downloader);
+    final binaries = _RecordingBinaries(shouldThrow: true);
+    await _pumpTunnelsPage(tester, binaries: binaries);
 
     await tester.tap(find.widgetWithText(AppButton, 'Update cloudflared'));
     await settleDialog(tester);
@@ -237,9 +209,6 @@ void main() {
     expect(find.text('Could not update cloudflared'), findsOneWidget);
     expect(find.textContaining('network down'), findsOneWidget);
     expect(find.text('CLOSE'), findsOneWidget);
-    // The button stops spinning only after the dialog is dismissed:
-    // the handler awaits showErrorFrom, so the finally that clears
-    // _updating runs after the pop.
     await tester.tap(find.text('CLOSE'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 700));
@@ -252,12 +221,13 @@ void main() {
   testWidgets('Update works while the tunnel list is still loading', (
     tester,
   ) async {
-    final downloader = FakeTunnelDownloader();
-    final neverStream = StreamController<List<TunnelModel>>().stream;
-    await pumpTunnelsPage(
+    final binaries = _RecordingBinaries();
+    final rows = StreamController<List<TunnelModel>>.broadcast();
+    addTearDown(rows.close);
+    await _pumpTunnelsPage(
       tester,
-      tunnelsStream: neverStream,
-      downloader: downloader,
+      tunnelsStream: rows.stream,
+      binaries: binaries,
       settle: false,
     );
 
@@ -269,7 +239,7 @@ void main() {
     await tester.tap(find.widgetWithText(AppButton, 'Update cloudflared'));
     await settleToast(tester);
 
-    expect(downloader.downloadedProviders, ['cloudflare']);
+    expect(binaries.downloadedProviders, ['cloudflare']);
     expect(
       find.text('cloudflared updated to the latest version'),
       findsOneWidget,
@@ -281,13 +251,13 @@ void main() {
   testWidgets('Update ngrok button downloads the latest binary', (
     tester,
   ) async {
-    final downloader = FakeTunnelDownloader();
-    await pumpTunnelsPage(tester, downloader: downloader);
+    final binaries = _RecordingBinaries();
+    await _pumpTunnelsPage(tester, binaries: binaries);
 
     await tester.tap(find.widgetWithText(AppButton, 'Update ngrok'));
     await settleToast(tester);
 
-    expect(downloader.downloadedProviders, ['ngrok']);
+    expect(binaries.downloadedProviders, ['ngrok']);
     expect(find.text('ngrok updated to the latest version'), findsOneWidget);
 
     await drainToastTimers(tester);
@@ -296,26 +266,20 @@ void main() {
   testWidgets(
     'Update ngrok does not download while an ngrok tunnel is running',
     (tester) async {
-      final downloader = FakeTunnelDownloader();
+      final binaries = _RecordingBinaries();
       final tunnel = TunnelModel(
-        id: 11,
         name: 'API',
         provider: 'ngrok',
         targetPort: 3000,
       );
-      await pumpTunnelsPage(
-        tester,
-        tunnels: [tunnel],
-        sessions: {
-          11: const TunnelSession(tunnelId: 11, status: TunnelStatus.running),
-        },
-        downloader: downloader,
-      );
+      final scope = _testScope(tunnels: [tunnel], binaries: binaries);
+      await scope.start(tunnel, TunnelStatus.running);
+      await _pumpTunnelsPage(tester, scope: scope);
 
       await tester.tap(find.widgetWithText(AppButton, 'Update ngrok'));
       await settleToast(tester);
 
-      expect(downloader.downloadedProviders, isEmpty);
+      expect(binaries.downloadedProviders, isEmpty);
       expect(
         find.text('Stop the running ngrok tunnel first, then update.'),
         findsOneWidget,
@@ -327,7 +291,7 @@ void main() {
       await tester.tap(find.widgetWithText(AppButton, 'Update cloudflared'));
       await settleToast(tester);
 
-      expect(downloader.downloadedProviders, ['cloudflare']);
+      expect(binaries.downloadedProviders, ['cloudflare']);
       expect(
         find.text('cloudflared updated to the latest version'),
         findsOneWidget,
@@ -340,8 +304,8 @@ void main() {
   testWidgets('Update ngrok shows an error dialog when the download fails', (
     tester,
   ) async {
-    final downloader = FakeTunnelDownloader(shouldThrow: true);
-    await pumpTunnelsPage(tester, downloader: downloader);
+    final binaries = _RecordingBinaries(shouldThrow: true);
+    await _pumpTunnelsPage(tester, binaries: binaries);
 
     await tester.tap(find.widgetWithText(AppButton, 'Update ngrok'));
     await settleDialog(tester);
@@ -355,6 +319,67 @@ void main() {
     expect(find.widgetWithText(AppButton, 'Update ngrok'), findsOneWidget);
   });
 
+  testWidgets('provider busy follows the active launch while the list reloads', (
+    tester,
+  ) async {
+    final rows = StreamController<List<TunnelModel>>.broadcast();
+    addTearDown(rows.close);
+    final tunnel = TunnelModel(name: 'Shop', provider: 'cloudflare');
+    final scope = _testScope(tunnels: [tunnel], tunnelsStream: rows.stream);
+    await scope.start(tunnel, TunnelStatus.running);
+    // A saved edit and the list stream are independent of the running process.
+    final edited = TunnelModel(
+      id: tunnel.id,
+      name: tunnel.name,
+      provider: 'ngrok',
+    );
+    SqliteTunnelsStore(scope.db).save(edited);
+    await _pumpTunnelsPage(tester, scope: scope, settle: false);
+    final cloudflare = find.widgetWithText(AppButton, 'Update cloudflared');
+    await tester.tap(cloudflare);
+    await settleToast(tester);
+    expect(scope.binaries.downloadedProviders, isEmpty);
+    await drainToastTimers(tester);
+
+    rows.add([edited]);
+    await tester.pumpAndSettle();
+    await tester.tap(cloudflare);
+    await settleToast(tester);
+    expect(scope.binaries.downloadedProviders, isEmpty);
+    expect(
+      find.text('Stop the running Cloudflare tunnel first, then update.'),
+      findsOneWidget,
+    );
+    await drainToastTimers(tester);
+  });
+
+  testWidgets('failed update clears progress after page disposal', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final binaries = _RecordingBinaries(shouldThrow: true)
+      ..downloadGate = gate.future;
+    final scope = _testScope(binaries: binaries);
+    final button = find.byWidgetPredicate(
+      (widget) => widget is AppButton && widget.label == 'Update cloudflared',
+    );
+    await _pumpTunnelsPage(tester, scope: scope);
+    await tester.tap(button);
+    await tester.pump();
+    expect(tester.widget<AppButton>(button).isLoading, isTrue);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    // A new page sees the same in-flight update, even before the old call fails.
+    await _pumpTunnelsPage(tester, scope: scope, settle: false);
+    final showedPendingUpdate = tester.widget<AppButton>(button).isLoading;
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(showedPendingUpdate, isTrue);
+    expect(tester.widget<AppButton>(button).isLoading, isFalse);
+    expect(find.text('Could not update cloudflared'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Update buttons sit below the title on a narrow window', (
     tester,
   ) async {
@@ -366,7 +391,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await pumpTunnelsPage(tester);
+    await _pumpTunnelsPage(tester);
 
     final buttonTop = tester
         .getTopLeft(find.widgetWithText(AppButton, 'Update cloudflared'))
@@ -389,7 +414,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await pumpTunnelsPage(tester);
+    await _pumpTunnelsPage(tester);
 
     final buttonTop = tester
         .getTopLeft(find.widgetWithText(AppButton, 'Update cloudflared'))
@@ -403,14 +428,7 @@ void main() {
   });
 }
 
-/// Minimal TunnelSessionsNotifier subclass for tests.
-///
-/// [build] deliberately does not call `super.build()`, so no real
-/// [TunnelManagerService] is constructed — these tests only render, and
-/// constructing the real manager would drag in the tunnel downloader, the log
-/// service, and a real database. The base class's `_manager` is library-private
-/// and assigned only inside `build()`, so a subclass in `test/` cannot read or
-/// set it; the three actions are overridden instead.
+// This render-only test does not need a running process.
 class TunnelSessionsNotifierMock extends TunnelSessionsNotifier {
   TunnelSessionsNotifierMock(this._initial);
 
@@ -418,59 +436,113 @@ class TunnelSessionsNotifierMock extends TunnelSessionsNotifier {
 
   @override
   Map<int, TunnelSession> build() => _initial;
-
-  @override
-  Future<void> start(TunnelModel tunnel) => Future<void>.value();
-
-  @override
-  Future<void> stop(int tunnelId) => Future<void>.value();
-
-  @override
-  Future<void> delete(int tunnelId) => Future<void>.value();
 }
 
-/// Records `downloadBinary` calls and either completes or throws, so the
-/// Update-button tests never touch the network.
-class FakeTunnelDownloader extends TunnelDownloaderService {
-  FakeTunnelDownloader({this.shouldThrow = false});
+class _RecordingBinaries extends ReadyTunnelBinaries {
+  _RecordingBinaries({this.shouldThrow = false});
 
   final bool shouldThrow;
   final List<String> downloadedProviders = [];
+  Future<bool> readiness = Future.value(true);
+  Future<void>? downloadGate;
+
+  @override
+  Future<bool> isBinaryDownloaded(String provider) => readiness;
 
   @override
   Future<void> downloadBinary(
     String provider, {
     void Function(double progress)? onProgress,
-    Dio? dio,
-    CancelToken? cancelToken,
+    TunnelCancellation? cancellation,
   }) async {
     downloadedProviders.add(provider);
+    await downloadGate;
     if (shouldThrow) throw Exception('network down');
   }
 }
 
-/// Pumps [TunnelsPage] wrapped the way the real app wraps it: toasts need
-/// the [ToastificationWrapper]; dialogs use material_ui's default localization.
-Future<void> pumpTunnelsPage(
-  WidgetTester tester, {
+_TestScope _testScope({
   List<TunnelModel> tunnels = const [],
-  Map<int, TunnelSession> sessions = const {},
-  TunnelDownloaderService? downloader,
+  _RecordingBinaries? binaries,
+  Stream<List<TunnelModel>>? tunnelsStream,
+}) => _TestScope(tunnels, binaries ?? _RecordingBinaries(), tunnelsStream);
+
+class _TestScope {
+  _TestScope(this.tunnels, this.binaries, this.tunnelsStream) {
+    for (final tunnel in tunnels) {
+      tunnel.id = SqliteTunnelsStore(db).save(tunnel).id;
+    }
+    addTearDown(db.close);
+    addTearDown(() => child.finish(0));
+  }
+
+  final List<TunnelModel> tunnels;
+  final _RecordingBinaries binaries;
+  final Stream<List<TunnelModel>>? tunnelsStream;
+  final db = AppDatabase.openInMemory(defaultBaseDir: '/fixture');
+  final child = FakeTunnelProcess(1234);
+  late final ProviderContainer scope = ProviderContainer.test(
+    overrides: overrides,
+  );
+
+  List<Override> get overrides => [
+    appDatabaseProvider.overrideWithValue(db),
+    ...tunnelsOverrides(binaries: binaries, spawn: (_, _) async => child),
+    if (tunnelsStream != null)
+      tunnelsStreamProvider.overrideWith((ref) => tunnelsStream!),
+  ];
+
+  Future<void> start(TunnelModel tunnel, TunnelStatus status) async {
+    final downloading = Completer<void>();
+    final sub = scope.listen(tunnelSessionsProvider, (_, sessions) {
+      if (sessions[tunnel.id]?.status == TunnelStatus.downloadingBinary &&
+          !downloading.isCompleted) {
+        downloading.complete();
+      }
+    });
+    final start = scope.read(tunnelSessionsProvider.notifier).start(tunnel);
+    if (status == TunnelStatus.downloadingBinary) {
+      await downloading.future;
+    } else {
+      await start;
+    }
+    sub.close();
+    if (status == TunnelStatus.running) {
+      final ready = Completer<void>();
+      final sub = scope.listen(tunnelSessionsProvider, (_, sessions) {
+        if (sessions[tunnel.id]?.status == TunnelStatus.running &&
+            !ready.isCompleted) {
+          ready.complete();
+        }
+      });
+      child.emitStdout(
+        utf8.encode(
+          tunnel.provider == 'ngrok'
+              ? 'https://fixture.ngrok.io\n'
+              : 'https://fixture.trycloudflare.com\n',
+        ),
+      );
+      await ready.future;
+      sub.close();
+    }
+    expect(scope.read(tunnelSessionsProvider)[tunnel.id]?.status, status);
+  }
+}
+
+/// Pumps [TunnelsPage] with the same scope used to start tunnels before mount.
+Future<void> _pumpTunnelsPage(
+  WidgetTester tester, {
+  _TestScope? scope,
+  _RecordingBinaries? binaries,
   Stream<List<TunnelModel>>? tunnelsStream,
   bool settle = true,
 }) async {
   await tester.pumpWidget(
-    ProviderScope(
-      overrides: [
-        tunnelsStreamProvider.overrideWith(
-          (ref) => tunnelsStream ?? Stream.value(tunnels),
-        ),
-        tunnelSessionsProvider.overrideWith(
-          () => TunnelSessionsNotifierMock(sessions),
-        ),
-        if (downloader != null)
-          tunnelDownloaderServiceProvider.overrideWithValue(downloader),
-      ],
+    UncontrolledProviderScope(
+      container:
+          (scope ??
+                  _testScope(binaries: binaries, tunnelsStream: tunnelsStream))
+              .scope,
       child: ToastificationWrapper(
         child: MaterialApp(home: const Scaffold(body: TunnelsPage())),
       ),
@@ -479,8 +551,7 @@ Future<void> pumpTunnelsPage(
   if (settle) {
     await tester.pumpAndSettle();
   } else {
-    // No settle: the loading spinner animates forever, so pumpAndSettle
-    // would time out. One frame is enough for the header to render.
+    // The loading spinner animates until the list or update resolves.
     await tester.pump();
   }
 }

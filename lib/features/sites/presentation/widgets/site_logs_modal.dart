@@ -1,15 +1,12 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path/path.dart' as p;
 
-import '../../../../core/config/app_config.dart';
 import '../../../../shared/utils/modal_sizing.dart';
 import '../../../../shared/widgets/terminal_log_view.dart';
-import '../../data/cli_process_manager.dart';
 import '../../domain/site_model.dart';
+import '../providers/sites_controller.dart';
 
 class SiteLogsModal extends ConsumerStatefulWidget {
   final SiteModel site;
@@ -35,13 +32,13 @@ class _SiteLogsModalState extends ConsumerState<SiteLogsModal> {
   @override
   void initState() {
     super.initState();
-    final manager = ref.read(cliProcessManagerProvider);
-    _lines.addAll(manager.getLogBuffer(widget.site.id));
+    final runtime = ref.read(siteRuntimeProvider);
+    _lines.addAll(runtime.getLogBuffer(widget.site.id));
     if (_lines.length > _maxLines) {
       _lines.removeRange(0, _lines.length - _maxLines);
     }
 
-    _subscription = manager.getLogStream(widget.site.id).listen((line) {
+    _subscription = runtime.getLogStream(widget.site.id).listen((line) {
       if (!mounted) return;
       _lines.add(line);
       if (_lines.length > _maxLines) {
@@ -58,30 +55,15 @@ class _SiteLogsModalState extends ConsumerState<SiteLogsModal> {
   }
 
   void _clearLogs() {
-    ref.read(cliProcessManagerProvider).clearLogs(widget.site.id);
+    ref.read(siteRuntimeProvider).clearLogs(widget.site.id);
     setState(() {
       _lines.clear();
       _revision++;
     });
   }
 
-  void _openLogFile() {
-    final logFilePath = p.join(
-      AppConfig.baseDir,
-      'logs',
-      widget.site.domain,
-      'cli_app.log',
-    );
-    if (File(logFilePath).existsSync()) {
-      if (Platform.isWindows) {
-        Process.run('cmd.exe', ['/c', 'start', '', logFilePath]);
-      } else if (Platform.isMacOS) {
-        Process.run('open', [logFilePath]);
-      } else {
-        Process.run('xdg-open', [logFilePath]);
-      }
-    }
-  }
+  Future<void> _openLogFile() =>
+      ref.read(siteRuntimeProvider).openLogFile(widget.site.domain);
 
   @override
   Widget build(BuildContext context) {

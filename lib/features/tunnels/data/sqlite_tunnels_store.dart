@@ -3,8 +3,9 @@ import 'package:sqlite3/sqlite3.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/database/sqlite_values.dart';
 import '../domain/tunnel_model.dart';
+import '../domain/tunnel_store.dart';
 
-final class SqliteTunnelsStore {
+final class SqliteTunnelsStore implements TunnelStore {
   final AppDatabase _db;
 
   SqliteTunnelsStore(this._db);
@@ -12,8 +13,10 @@ final class SqliteTunnelsStore {
   List<TunnelModel> list() =>
       _db.select('SELECT * FROM tunnels ORDER BY id').map(_decode).toList();
 
+  @override
   Stream<List<TunnelModel>> watch() => _db.watch('tunnels', list);
 
+  @override
   List<TunnelModel> listAutoStart() => _db
       .select('SELECT * FROM tunnels WHERE auto_start = 1 ORDER BY id')
       .map(_decode)
@@ -24,6 +27,7 @@ final class SqliteTunnelsStore {
       .map(_decode)
       .firstOrNull;
 
+  @override
   TunnelModel save(TunnelModel tunnel) => _db.write(() {
     final values = [
       tunnel.name,
@@ -55,6 +59,7 @@ UPDATE tunnels SET name = ?, provider = ?, target_type = ?, target_site_domain =
     return _decode(rows.single);
   });
 
+  @override
   void delete(int id) => _db.write(() {
     _db.execute('DELETE FROM tunnels WHERE id = ?', [id]);
   });

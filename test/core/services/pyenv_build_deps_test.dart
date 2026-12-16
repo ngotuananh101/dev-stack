@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:dev_stack/core/services/pyenv_build_deps.dart';
 import 'package:dev_stack/core/services/pyenv_build_deps_declines.dart';
-import 'package:dev_stack/core/services/ssl_service.dart';
+import 'package:dev_stack/core/services/ssl_preference.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

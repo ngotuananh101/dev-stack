@@ -1,7 +1,7 @@
 import 'package:dev_stack/core/config/apache_config_builder.dart';
 import 'package:dev_stack/core/config/caddy_config_builder.dart';
 import 'package:dev_stack/core/config/nginx_config_builder.dart';
-import 'package:dev_stack/features/sites/data/sites_provider.dart';
+import 'package:dev_stack/features/sites/domain/site_validators.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -59,15 +59,15 @@ void main() {
       'Proxy target validation accepts valid URLs and rejects malicious input',
       () {
         expect(
-          Sites.validateProxyTarget('http://localhost:5000'),
+          validateSiteProxyTarget('http://localhost:5000'),
           'http://localhost:5000',
         );
         expect(
-          () => Sites.validateProxyTarget(''),
+          () => validateSiteProxyTarget(''),
           throwsA(isA<ArgumentError>()),
         );
         expect(
-          () => Sites.validateProxyTarget('http://localhost:5000;\nrm -rf /'),
+          () => validateSiteProxyTarget('http://localhost:5000;\nrm -rf /'),
           throwsA(isA<ArgumentError>()),
         );
       },
@@ -78,11 +78,11 @@ void main() {
       () {
         // If a proxy site supplies a rootDir, unsafe characters are still caught
         expect(
-          () => Sites.validateRootDir('C:\\path"with"quotes'),
+          () => validateSiteRootDir('C:\\path"with"quotes'),
           throwsA(isA<ArgumentError>()),
         );
         expect(
-          () => Sites.validateRootDir('C:\\path\nwith\nnewlines'),
+          () => validateSiteRootDir('C:\\path\nwith\nnewlines'),
           throwsA(isA<ArgumentError>()),
         );
       },

@@ -1,13 +1,11 @@
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/code_editor/config_code_editor.dart';
-import '../data/hosts_provider.dart';
-import '../data/hosts_repository.dart';
+import '../domain/hosts_document.dart';
+import 'providers/hosts_controller.dart';
 
 class HostsPage extends ConsumerStatefulWidget {
   const HostsPage({super.key});
@@ -17,22 +15,33 @@ class HostsPage extends ConsumerStatefulWidget {
 }
 
 class _HostsPageState extends ConsumerState<HostsPage> {
-  final String _hostsPath = HostsRepository.hostsPath;
+  final _editorKey = GlobalKey<ConfigCodeEditorState>();
 
-  Future<bool> _save(String content) async {
-    final notifier = ref.read(hostsProvider.notifier);
-    notifier.updateText(content);
-    final ok = await notifier.save();
-    return ok;
+  Future<CodeEditorLoadResult> _load() async {
+    final controller = ref.read(hostsControllerProvider);
+    final result = await controller.load();
+    return switch (result) {
+      HostsLoaded(:final document) => CodeEditorLoadResult(
+        text: document.text,
+        byteSize: document.byteSize,
+      ),
+      HostsLoadFailed(:final message) => throw CodeEditorLoadException(message),
+    };
+  }
+
+  Future<bool> _save(String content) {
+    return ref.read(hostsControllerProvider).save(content);
   }
 
   @override
   Widget build(BuildContext context) {
+    final controller = ref.watch(hostsControllerProvider);
     return CallbackShortcuts(
       bindings: {
-        // Ctrl+E reloads; Ctrl+S is handled inside the editor's Save button.
+        // Ctrl+E reloads through the editor's own source, the same one the
+        // toolbar's Reload button uses.
         const SingleActivator(LogicalKeyboardKey.keyE, control: true): () {
-          ref.invalidate(hostsProvider);
+          _editorKey.currentState?.reload();
         },
       },
       child: Focus(
@@ -42,18 +51,11 @@ class _HostsPageState extends ConsumerState<HostsPage> {
           body: Padding(
             padding: const EdgeInsets.all(16),
             child: ConfigCodeEditor(
-              key: const ValueKey('hosts-editor'),
-              filePath: _hostsPath,
+              key: _editorKey,
+              filePath: controller.path,
+              onLoad: _load,
               onSave: _save,
               saveLabel: 'Save Hosts',
-              encoding: systemEncoding,
-              decodeFallback: (bytes) {
-                try {
-                  return systemEncoding.decode(bytes);
-                } catch (_) {
-                  return String.fromCharCodes(bytes);
-                }
-              },
             ),
           ),
         ),

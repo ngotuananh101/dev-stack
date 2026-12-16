@@ -1,15 +1,17 @@
 import 'dart:async';
 
-import 'package:dev_stack/features/cron/data/cron_scheduler_service.dart';
+import 'package:dev_stack/features/cron/application/cron_scheduler.dart';
 import 'package:dev_stack/features/cron/domain/cron_job.dart';
+import 'package:dev_stack/features/cron/domain/cron_run.dart';
+import 'package:dev_stack/features/cron/domain/cron_job_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dev_stack/core/database/app_database.dart';
 import 'package:dev_stack/features/cron/data/sqlite_cron_store.dart';
 
 void main() {
-  group('CronSchedulerService SQLite persistence', () {
+  group('CronScheduler SQLite persistence', () {
     late AppDatabase db;
-    late CronSchedulerService scheduler;
+    late CronScheduler scheduler;
     var now = DateTime(2026, 10, 12, 8, 30);
 
     setUp(() {
@@ -43,8 +45,9 @@ void main() {
       required Completer<void> gate,
       CronRunResult result = const CronRunResult(exitCode: 0, output: 'ok'),
     }) async {
-      scheduler = CronSchedulerService(
-        store: SqliteCronStore(db),
+      final CronJobStore store = SqliteCronStore(db);
+      scheduler = CronScheduler(
+        store: store,
         clock: () => now,
         runner: (_) async {
           await gate.future;
@@ -132,8 +135,9 @@ void main() {
         seedJob();
         final gate = Completer<void>();
         final started = Completer<void>();
-        scheduler = CronSchedulerService(
-          store: SqliteCronStore(db),
+        final CronJobStore store = SqliteCronStore(db);
+        scheduler = CronScheduler(
+          store: store,
           clock: () => now,
           runner: (_) async {
             started.complete();
@@ -165,8 +169,9 @@ void main() {
 
     test('tick retires history for deleted jobs', () async {
       seedJob();
-      scheduler = CronSchedulerService(
-        store: SqliteCronStore(db),
+      final CronJobStore store = SqliteCronStore(db);
+      scheduler = CronScheduler(
+        store: store,
         clock: () => now,
         runner: (_) async => const CronRunResult(exitCode: 0, output: 'ok'),
       );

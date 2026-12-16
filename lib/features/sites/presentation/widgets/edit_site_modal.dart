@@ -6,8 +6,8 @@ import 'package:dev_stack/core/services/directory_picker.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_size.dart';
 import '../../domain/site_model.dart';
-import '../../../apps/data/apps_provider.dart';
-import '../../data/sites_provider.dart';
+import '../../domain/site_validators.dart';
+import '../providers/sites_controller.dart';
 import '../site_editor_options.dart';
 import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/app_icon_button.dart';
@@ -233,22 +233,21 @@ class _GeneralTabState extends ConsumerState<_GeneralTab> {
 
   @override
   Widget build(BuildContext context) {
-    final appsAsync = ref.watch(appsProvider);
+    // Installed PHP versions are a typed projection from composition; the
+    // Sites form never imports the Apps catalog.
+    final phpOptionsAsync = ref.watch(sitePhpOptionsProvider);
 
-    return appsAsync.when(
-      data: (apps) {
-        final phpApps = apps
-            .where((a) => a.isInstalled && a.groupName == 'php')
-            .toList();
-        if (_selectedPhpAppId == null && phpApps.isNotEmpty) {
-          final match = phpApps.indexWhere(
-            (a) =>
+    return phpOptionsAsync.when(
+      data: (phpOptions) {
+        if (_selectedPhpAppId == null && phpOptions.isNotEmpty) {
+          final match = phpOptions.indexWhere(
+            (option) =>
                 widget.site.phpVersion != null &&
-                a.appId.contains(widget.site.phpVersion!),
+                option.appId.contains(widget.site.phpVersion!),
           );
           _selectedPhpAppId = match != -1
-              ? phpApps[match].appId
-              : phpApps.first.appId;
+              ? phpOptions[match].appId
+              : phpOptions.first.appId;
         }
 
         return Padding(
@@ -383,7 +382,7 @@ class _GeneralTabState extends ConsumerState<_GeneralTab> {
                           return 'Please enter a target URL';
                         }
                         try {
-                          Sites.validateProxyTarget(value);
+                          validateSiteProxyTarget(value);
                         } on ArgumentError catch (e) {
                           return e.message.toString();
                         }
@@ -423,12 +422,12 @@ class _GeneralTabState extends ConsumerState<_GeneralTab> {
                                       size: 16,
                                       color: AppColors.textMuted,
                                     ),
-                                    items: phpApps
+                                    items: phpOptions
                                         .map(
-                                          (a) => DropdownMenuItem(
-                                            value: a.appId,
+                                          (option) => DropdownMenuItem(
+                                            value: option.appId,
                                             child: Text(
-                                              a.name,
+                                              option.name,
                                               style: const TextStyle(
                                                 fontSize: AppTextSize.xs,
                                                 color: AppColors.textPrimary,
@@ -606,7 +605,18 @@ class _ConfigTabState extends ConsumerState<_ConfigTab> {
 
   @override
   Widget build(BuildContext context) {
-    final configPath = Sites.vhostConfigPath(_selectedType, widget.site.domain);
+    // Capture the type and site this editor instance is built for. The callbacks
+    // outlive this build: a tab switch rebuilds this widget with a new type,
+    // while a save already dispatched from the previous instance must still
+    // read and write the file it was opened with, not whatever is selected now.
+    final type = _selectedType;
+    final site = widget.site;
+
+    // The typed editor-file boundary owns the managed path; the editor reads
+    // lazily through the same port when it opens or reloads.
+    final configPath = ref
+        .read(sitesProvider.notifier)
+        .configPath(type, site.domain);
 
     return Padding(
       padding: const EdgeInsets.all(24.0),
@@ -627,13 +637,22 @@ class _ConfigTabState extends ConsumerState<_ConfigTab> {
           const SizedBox(height: 16),
           Expanded(
             child: ConfigCodeEditor(
-              key: ValueKey('$_selectedType-${widget.site.domain}'),
+              key: ValueKey('$type-${site.domain}'),
               filePath: configPath,
               createIfMissing: true,
+              onLoad: () async {
+                final file = await ref
+                    .read(sitesProvider.notifier)
+                    .readConfig(site, type);
+                return CodeEditorLoadResult(
+                  text: file.text,
+                  byteSize: file.byteSize,
+                );
+              },
               onSave: (newContent) async {
                 await ref
                     .read(sitesProvider.notifier)
-                    .saveConfig(widget.site, _selectedType, newContent);
+                    .saveConfig(site, type, newContent);
                 return true;
               },
             ),
@@ -889,16 +908,12 @@ class _LogTabState extends ConsumerState<_LogTab> {
 
   @override
   Widget build(BuildContext context) {
-    final apps = ref.watch(appsProvider).value ?? [];
-    final hasNginx = apps.any(
-      (a) => a.isInstalled && a.appId.toLowerCase().contains('nginx'),
-    );
-    final hasApache = apps.any(
-      (a) => a.isInstalled && a.appId.toLowerCase().contains('apache'),
-    );
-    final hasCaddy = apps.any(
-      (a) => a.isInstalled && a.appId.toLowerCase().contains('caddy'),
-    );
+    // Installed webserver families come from the typed projection, so the Logs
+    // tab never imports the Apps catalog. Matching stays case-insensitive.
+    final availability = ref.watch(siteWebserverAvailabilityViewProvider);
+    final hasNginx = availability.nginx;
+    final hasApache = availability.apache;
+    final hasCaddy = availability.caddy;
 
     final availableOptions = (hasNginx || hasApache || hasCaddy)
         ? siteLogOptions.where((opt) {

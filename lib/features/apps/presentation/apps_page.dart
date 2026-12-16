@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
-import '../data/apps_provider.dart';
 import '../domain/app_model.dart';
 import '../../../shared/providers/error_provider.dart';
+import 'providers/apps_controller.dart';
 import 'widgets/marketplace_header.dart';
 import 'widgets/category_bar.dart';
 import 'widgets/compact_apps_table.dart';
@@ -31,7 +31,7 @@ class _AppsPageState extends ConsumerState<AppsPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_didAutoRefreshCatalog) return;
       _didAutoRefreshCatalog = true;
-      ref.read(appsProvider.notifier).autoUpdateCatalog();
+      ref.read(appCatalogControllerProvider).autoUpdateCatalog();
     });
   }
 
@@ -72,7 +72,7 @@ class _AppsPageState extends ConsumerState<AppsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final appsAsync = ref.watch(appsProvider);
+    final appsAsync = ref.watch(appsListProvider);
 
     // Listen for global errors
     ref.listen(appErrorProvider, (previous, next) {
@@ -126,11 +126,11 @@ class _AppsPageState extends ConsumerState<AppsPage> {
                     Expanded(
                       child: CompactAppsTable(
                         apps: paginatedApps,
-                        onToggleInstall: (app) async {
+                        onToggleInstall: (app, version) async {
                           try {
                             await ref
-                                .read(appsProvider.notifier)
-                                .toggleInstallation(app);
+                                .read(appCatalogControllerProvider)
+                                .toggleInstallation(app, version);
                           } catch (e) {
                             if (!context.mounted) return;
                             AppDialogs.showError(
@@ -144,7 +144,7 @@ class _AppsPageState extends ConsumerState<AppsPage> {
                           }
                         },
                         onTogglePath: (app) async {
-                          await ref.read(appsProvider.notifier).togglePath(app);
+                          await ref.read(appCatalogControllerProvider).togglePath(app);
 
                           if (!context.mounted) return;
                           final status = app.isAddedToPath
@@ -157,22 +157,22 @@ class _AppsPageState extends ConsumerState<AppsPage> {
                         },
                         onStartService: (app) async {
                           await ref
-                              .read(appsProvider.notifier)
+                              .read(appCatalogControllerProvider)
                               .startService(app);
                         },
                         onStopService: (app) async {
                           await ref
-                              .read(appsProvider.notifier)
+                              .read(appCatalogControllerProvider)
                               .stopService(app);
                         },
                         onRestartService: (app) async {
                           await ref
-                              .read(appsProvider.notifier)
+                              .read(appCatalogControllerProvider)
                               .restartService(app);
                         },
                         onChangeDefault: (appId) async {
                           await ref
-                              .read(appsProvider.notifier)
+                              .read(appCatalogControllerProvider)
                               .changeDefaultPhp(appId);
 
                           if (!context.mounted) return;
@@ -182,11 +182,11 @@ class _AppsPageState extends ConsumerState<AppsPage> {
                           );
                         },
                         onOpen: (app) async {
-                          await ref.read(appsProvider.notifier).openApp(app);
+                          await ref.read(appCatalogControllerProvider).openApp(app);
                         },
                         onCancelInstall: (app) {
                           ref
-                              .read(appsProvider.notifier)
+                              .read(appCatalogControllerProvider)
                               .cancelInstall(app.appId);
                         },
                       ),
@@ -219,8 +219,7 @@ class _AppsPageState extends ConsumerState<AppsPage> {
 
   Future<void> _handleUpdateList() async {
     try {
-      final notifier = ref.read(appsProvider.notifier);
-      await notifier.updateCatalog(Apps.catalogUrl);
+      await ref.read(appCatalogControllerProvider).updateCatalog();
 
       if (!mounted) return;
 

@@ -178,6 +178,54 @@ void main() {
     );
   });
 
+  group('BackgroundProcess.runElevated audit logging (VULN-05)', () {
+    test('logs the executable and arguments before running pkexec', () async {
+      final auditLogs = <String>[];
+      String? executedExec;
+      List<String>? executedArgs;
+
+      final result = await BackgroundProcess.runElevated(
+        'cp',
+        ['/tmp/ponta_hosts_test/hosts', '/etc/hosts'],
+        isLinux: true,
+        logInfo: (msg) => auditLogs.add(msg),
+        runProcess: (exec, args) async {
+          executedExec = exec;
+          executedArgs = args;
+          return ProcessResult(200, 0, 'success', '');
+        },
+      );
+
+      expect(result.exitCode, 0);
+      expect(executedExec, 'pkexec');
+      expect(executedArgs, ['cp', '/tmp/ponta_hosts_test/hosts', '/etc/hosts']);
+      expect(auditLogs, hasLength(1));
+      expect(
+        auditLogs.first,
+        'Audit: executing elevated command with pkexec: '
+        'cp /tmp/ponta_hosts_test/hosts /etc/hosts',
+      );
+    });
+
+    test('logs the executable alone when arguments are empty', () async {
+      final auditLogs = <String>[];
+
+      await BackgroundProcess.runElevated(
+        'whoami',
+        [],
+        isLinux: true,
+        logInfo: (msg) => auditLogs.add(msg),
+        runProcess: (exec, args) async => ProcessResult(201, 0, 'root', ''),
+      );
+
+      expect(auditLogs, hasLength(1));
+      expect(
+        auditLogs.first,
+        'Audit: executing elevated command with pkexec: whoami',
+      );
+    });
+  });
+
   group('runCapped', () {
     test('keeps only the cap and reports truncation', () async {
       final result = await BackgroundProcess.runCapped('/bin/sh', [

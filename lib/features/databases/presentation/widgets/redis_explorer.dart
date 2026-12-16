@@ -8,7 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_size.dart';
 import '../../../apps/domain/app_model.dart';
-import '../../data/redis_provider.dart';
+import '../providers/redis_controller.dart';
 import '../../domain/redis_key.dart';
 import 'add_redis_key_modal.dart';
 

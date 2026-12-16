@@ -6,9 +6,8 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_size.dart';
 import '../../../shared/utils/app_dialogs.dart';
 import '../../../shared/widgets/app_button.dart';
-import '../data/supervisor_manager.dart';
-import '../data/supervisor_provider.dart';
 import '../domain/supervisor_program.dart';
+import 'providers/supervisor_controller.dart';
 import 'widgets/program_form_modal.dart';
 import 'widgets/program_logs_modal.dart';
 import 'widgets/supervisor_table.dart';
@@ -20,7 +19,7 @@ class SupervisorPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final programsAsync = ref.watch(supervisorProgramsProvider);
     final statuses = ref.watch(supervisorStatusProvider);
-    final manager = ref.watch(supervisorManagerProvider);
+    final controller = ref.watch(supervisorControllerProvider);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -36,13 +35,15 @@ class SupervisorPage extends ConsumerWidget {
                 data: (programs) => SupervisorTable(
                   programs: programs,
                   statuses: statuses,
-                  pids: {for (final p in programs) p.id: manager.getPid(p.id)},
-                  onStart: (p) => _start(context, manager, p),
-                  onStop: (id) => manager.stop(id),
-                  onRestart: (p) => _restart(context, manager, p),
-                  onViewLogs: (p) => _viewLogs(context, manager, p),
+                  pids: {
+                    for (final p in programs) p.id: controller.getPid(p.id),
+                  },
+                  onStart: (p) => _start(context, controller, p),
+                  onStop: (id) => controller.stop(id),
+                  onRestart: (p) => _restart(context, controller, p),
+                  onViewLogs: (p) => _viewLogs(context, controller, p),
                   onEdit: (p) => _edit(context, p),
-                  onDelete: (p) => _delete(context, ref, manager, p),
+                  onDelete: (p) => _delete(context, controller, p),
                 ),
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (e, _) => Center(
@@ -114,23 +115,24 @@ class SupervisorPage extends ConsumerWidget {
 
   void _viewLogs(
     BuildContext context,
-    SupervisorManager manager,
+    SupervisorController controller,
     SupervisorProgram program,
   ) {
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.5),
-      builder: (_) => ProgramLogsModal(manager: manager, program: program),
+      builder: (_) =>
+          ProgramLogsModal(controller: controller, program: program),
     );
   }
 
   Future<void> _start(
     BuildContext context,
-    SupervisorManager manager,
+    SupervisorController controller,
     SupervisorProgram program,
   ) async {
     try {
-      await manager.start(program);
+      await controller.start(program);
     } catch (e) {
       if (context.mounted) {
         await AppDialogs.showError(
@@ -144,11 +146,11 @@ class SupervisorPage extends ConsumerWidget {
 
   Future<void> _restart(
     BuildContext context,
-    SupervisorManager manager,
+    SupervisorController controller,
     SupervisorProgram program,
   ) async {
     try {
-      await manager.restart(program);
+      await controller.restart(program);
     } catch (e) {
       if (context.mounted) {
         await AppDialogs.showError(
@@ -162,8 +164,7 @@ class SupervisorPage extends ConsumerWidget {
 
   void _delete(
     BuildContext context,
-    WidgetRef ref,
-    SupervisorManager manager,
+    SupervisorController controller,
     SupervisorProgram program,
   ) {
     AppDialogs.showConfirm(
@@ -173,10 +174,7 @@ class SupervisorPage extends ConsumerWidget {
           'Delete "${program.name}"? The process will be stopped and its '
           'configuration removed. This cannot be undone.',
       confirmBtnText: 'DELETE',
-      onConfirm: () async {
-        await manager.stop(program.id);
-        await ref.read(supervisorRepositoryProvider).delete(program.id);
-      },
+      onConfirm: () => controller.delete(program.id),
     );
   }
 }

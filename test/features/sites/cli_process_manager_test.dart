@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:dev_stack/features/sites/data/cli_process_manager.dart';
 import 'package:dev_stack/features/sites/domain/site_model.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,18 +47,6 @@ void main() {
 
       final logs = manager.getLogBuffer(42);
       expect(logs.any((l) => l.contains('Hello CLI Test')), isTrue);
-    });
-
-    test('circular buffer caps at 1000 lines', () {
-      final buffer = CircularLogBuffer(maxLines: 5);
-      for (var i = 0; i < 10; i++) {
-        buffer.add('Line $i');
-      }
-
-      final lines = buffer.lines;
-      expect(lines.length, 5);
-      expect(lines.first, 'Line 5');
-      expect(lines.last, 'Line 9');
     });
 
     test('stopSite terminates process cleanly', () async {

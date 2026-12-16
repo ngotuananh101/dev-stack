@@ -7,7 +7,8 @@ import 'package:dev_stack/shared/providers/error_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// The apps state graph is read by `WindowService`, which is `keepAlive`, so its
+/// The apps state graph is read by the window adapter the app composition owns
+/// for the whole session (`windowServiceProvider` is not `autoDispose`), so its
 /// dependencies have to be `keepAlive` too — otherwise
 /// `only_use_keep_alive_inside_keep_alive` fires, correctly reporting that a
 /// long-lived provider is reaching into short-lived state.

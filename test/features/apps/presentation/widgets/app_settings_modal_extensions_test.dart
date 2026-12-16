@@ -1,7 +1,10 @@
 import 'package:dev_stack/core/theme/app_colors.dart';
 import 'package:dev_stack/features/apps/data/apps_provider.dart';
 import 'package:dev_stack/features/apps/data/php_settings_provider.dart';
+import 'package:dev_stack/features/apps/data/app_php_extensions_adapter.dart';
+import 'package:dev_stack/features/apps/domain/app_editor_files.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
+import 'package:dev_stack/features/apps/presentation/providers/apps_controller.dart';
 import 'package:dev_stack/features/apps/presentation/widgets/app_settings_modal.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +13,21 @@ import 'package:flutter_test/flutter_test.dart';
 class _StaticAppsNotifier extends Apps {
   @override
   Future<List<AppModel>> build() => Future.value([]);
+}
+
+/// An editor port with no file behind it: the Extensions tab never opens one.
+final class _NoEditorFiles implements AppEditorFiles {
+  const _NoEditorFiles();
+
+  @override
+  String? configPath(AppModel app) => null;
+
+  @override
+  Future<AppConfigFile> read(String path) async =>
+      throw AppConfigFileMissingException(path);
+
+  @override
+  Future<bool> write(String path, String content) async => false;
 }
 
 class _MockPhpSettings extends PhpSettings {
@@ -76,6 +94,10 @@ void main() {
           appsProvider.overrideWith(() => _StaticAppsNotifier()),
           phpSettingsProvider.overrideWith(
             () => _MockPhpSettings(mockExtensions),
+          ),
+          appEditorFilesProvider.overrideWithValue(const _NoEditorFiles()),
+          appPhpExtensionsProvider.overrideWith(
+            (ref) => AppPhpExtensionsAdapter(ref),
           ),
         ],
         child: MaterialApp(

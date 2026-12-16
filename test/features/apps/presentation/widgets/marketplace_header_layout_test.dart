@@ -1,4 +1,4 @@
-import 'package:dev_stack/features/apps/data/apps_provider.dart';
+import 'package:dev_stack/core/database/app_database.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
 import 'package:dev_stack/features/apps/presentation/apps_page.dart';
 import 'package:dev_stack/features/apps/presentation/widgets/category_bar.dart';
@@ -6,22 +6,29 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../../helpers/offline_app_ports.dart';
+
 /// An apps list big enough that the category bar's natural width matters.
-class _StaticAppsNotifier extends Apps {
-  @override
-  Future<List<AppModel>> build() async => [
-    for (final category in ['runtime', 'database', 'storage'])
-      AppModel(
-        appId: category,
-        name: category,
-        categories: [category],
-        isInstalled: false,
-        status: 'installed',
-      ),
-  ];
-}
+final List<AppModel> _apps = [
+  for (final category in ['runtime', 'database', 'storage'])
+    AppModel(
+      appId: category,
+      name: category,
+      categories: [category],
+      isInstalled: false,
+      status: 'installed',
+    ),
+];
+
+/// The header fixture never needs the catalog: the feed is offline and the
+/// post-frame refresh swallows it, so no socket or launcher is involved.
+final RecordingOfflineCatalogFeed feed = RecordingOfflineCatalogFeed();
 
 void main() {
+  late AppDatabase db;
+  setUp(() => db = AppDatabase.openInMemory(defaultBaseDir: '/fixture'));
+  tearDown(() => db.close());
+
   testWidgets(
     'the marketplace header gives the category bar all the free width',
     (tester) async {
@@ -32,7 +39,11 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [appsProvider.overrideWith(_StaticAppsNotifier.new)],
+          overrides: offlineAppsOverrides(
+            db: db,
+            apps: _apps,
+            feed: feed,
+          ),
           child: const MaterialApp(home: Scaffold(body: AppsPage())),
         ),
       );

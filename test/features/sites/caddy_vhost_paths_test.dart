@@ -1,5 +1,5 @@
 import 'package:dev_stack/core/config/app_config.dart';
-import 'package:dev_stack/features/sites/data/sites_provider.dart';
+import 'package:dev_stack/features/sites/data/site_paths.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -7,25 +7,25 @@ void main() {
   group('Caddy vhost file policy', () {
     test('Caddy is an editable webserver config type', () {
       expect(
-        Sites.editableWebserverTypes,
+        siteEditableWebserverTypes,
         equals({'nginx', 'apache', 'caddy'}),
       );
     });
 
     test('resolves Caddy config inside the managed vhosts directory', () {
       expect(
-        Sites.vhostConfigPath('caddy', 'example.test'),
+        siteVhostConfigPath('caddy', 'example.test'),
         p.join(AppConfig.vhostsDir, 'caddy', 'example.test.conf'),
       );
     });
 
     test('rejects unknown config types and traversal domains', () {
       expect(
-        () => Sites.vhostConfigPath('iis', 'example.test'),
+        () => siteVhostConfigPath('iis', 'example.test'),
         throwsArgumentError,
       );
       expect(
-        () => Sites.vhostConfigPath('caddy', '../escape'),
+        () => siteVhostConfigPath('caddy', '../escape'),
         throwsArgumentError,
       );
     });

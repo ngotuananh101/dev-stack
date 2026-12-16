@@ -6,7 +6,6 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'background_process.dart';
 import 'log_service.dart';
-import '../../features/apps/domain/app_model.dart';
 import '../config/app_config.dart';
 
 part 'path_service.g.dart';
@@ -15,6 +14,27 @@ part 'path_service.g.dart';
 PathService pathService(Ref ref) {
   final logger = ref.read(logServiceProvider);
   return PathService(logger);
+}
+
+/// The neutral fields [PathService] reads to register or remove an app's CLI
+/// shims.
+///
+/// The Apps feature assembles this from its own row, so this core service never
+/// imports a feature model. [cliFileName] is optional because only the Node.js
+/// and shim helpers read it; [cliFilePath] stays nullable to preserve the
+/// existing "cannot add without a CLI path" error line.
+class PathRegistrationRequest {
+  const PathRegistrationRequest({
+    required this.appId,
+    required this.name,
+    this.cliFileName,
+    this.cliFilePath,
+  });
+
+  final String appId;
+  final String name;
+  final String? cliFileName;
+  final String? cliFilePath;
 }
 
 class PathService {
@@ -774,29 +794,39 @@ class PathService {
   }
 
   /// Tạo file shim / symlink cho app
-  Future<void> addAppToPath(AppModel app) async {
-    if (app.cliFilePath == null) {
-      _logger.error('Cannot add ${app.name} to PATH: cliFilePath is null');
+  ///
+  /// [request] carries only the neutral fields this service reads; the Apps
+  /// feature assembles it from its own row. The platform, command arguments and
+  /// cleanup/log policy below are unchanged.
+  Future<void> addAppToPath(PathRegistrationRequest request) async {
+    if (request.cliFilePath == null) {
+      _logger.error(
+        'Cannot add ${request.name} to PATH: cliFilePath is null',
+      );
       return;
     }
+    final appId = request.appId;
+    final appName = request.name;
+    final cliFileName = request.cliFileName;
+    final cliFilePath = request.cliFilePath!;
 
     await ensurePontaBinInPath();
 
-    final shimNames = shimNamesForApp(app.appId, app.cliFile);
+    final shimNames = shimNamesForApp(appId, cliFileName);
 
     if (Platform.isLinux) {
       for (final name in shimNames) {
         await createLinuxSymlinkOrShim(
           binDir,
           name,
-          shimTargetFor(app.appId, name, app.cliFilePath!),
+          shimTargetFor(appId, name, cliFilePath),
         );
       }
 
       // Special handling for Node.js on Linux: configure npm prefix to ~/.npm-global
       // and create shims for npm, npx, corepack targeting their own executables.
-      if (app.appId.contains('nodejs') || app.appId == 'node') {
-        final nodeDir = p.dirname(app.cliFilePath!);
+      if (appId.contains('nodejs') || appId == 'node') {
+        final nodeDir = p.dirname(cliFilePath);
 
         // npm shim
         final npmBin = p.join(nodeDir, 'npm');
@@ -834,12 +864,12 @@ class PathService {
         }
       }
 
-      final globalDir = globalPackageDirForApp(app.appId);
+      final globalDir = globalPackageDirForApp(appId);
       if (globalDir != null) {
         await addRawPathToUserPath(globalDir);
       }
 
-      _logger.info('Created Linux symlinks/shims for ${app.name} in $binDir');
+      _logger.info('Created Linux symlinks/shims for $appName in $binDir');
       return;
     }
 
@@ -848,13 +878,13 @@ class PathService {
       // On Windows, bunx should target bunx.exe if it exists, otherwise
       // fall back to the cliFilePath (which may be bun.exe).
       String targetPath = shimTargetFor(
-        app.appId,
+        appId,
         name,
-        app.cliFilePath!,
+        cliFilePath,
         isWindows: true,
       );
       if (name == 'bunx') {
-        final appDir = p.dirname(app.cliFilePath!);
+        final appDir = p.dirname(cliFilePath);
         final bunxExe = p.join(appDir, 'bunx.exe');
         if (File(bunxExe).existsSync()) {
           targetPath = bunxExe;
@@ -866,11 +896,11 @@ class PathService {
     // Special handling for Node.js on Windows:
     // - Create node.exe symlink (required by npm global package installers)
     // - Create shims for npm, npx, corepack targeting their own .cmd wrappers.
-    if (app.appId.contains('nodejs') || app.appId == 'node') {
+    if (appId.contains('nodejs') || appId == 'node') {
       // Lệnh cài đặt global của npm (như pnpm.ps1) sẽ yêu cầu chính xác file "node.exe" tồn tại trong PATH.
       // Thay vì copy, ta tạo symlink để tiết kiệm dung lượng.
       try {
-        final nodeExe = File(app.cliFilePath!);
+        final nodeExe = File(cliFilePath);
         final symlinkPath = p.join(binDir, 'node.exe');
 
         if (File(symlinkPath).existsSync()) {
@@ -898,7 +928,7 @@ class PathService {
         _logger.error('Error creating symlink/copy for node.exe: $e');
       }
 
-      final nodeDir = p.dirname(app.cliFilePath!);
+      final nodeDir = p.dirname(cliFilePath);
 
       // npm shim — targets npm.cmd on Windows
       final npmCmd = p.join(nodeDir, 'npm.cmd');
@@ -939,17 +969,19 @@ class PathService {
       // global packages are now isolated in the global package dir.
     }
 
-    final globalDir = globalPackageDirForApp(app.appId);
+    final globalDir = globalPackageDirForApp(appId);
     if (globalDir != null) {
       await addRawPathToUserPath(globalDir);
     }
 
-    _logger.info('Created shims for ${app.name} in $binDir');
+    _logger.info('Created shims for $appName in $binDir');
   }
 
   /// Xóa file shim / symlink của app
-  Future<void> removeAppFromPath(AppModel app) async {
-    final shimNames = shimNamesForApp(app.appId, app.cliFile);
+  Future<void> removeAppFromPath(PathRegistrationRequest request) async {
+    final appId = request.appId;
+    final appName = request.name;
+    final shimNames = shimNamesForApp(appId, request.cliFileName);
 
     if (Platform.isLinux) {
       for (final name in shimNames) {
@@ -969,7 +1001,7 @@ class PathService {
         }
       }
 
-      if (app.appId.contains('nodejs') || app.appId == 'node') {
+      if (appId.contains('nodejs') || appId == 'node') {
         final nodeExe = File(p.join(binDir, 'node.exe'));
         if (nodeExe.existsSync()) {
           try {
@@ -996,12 +1028,12 @@ class PathService {
         }
       }
 
-      final globalDir = globalPackageDirForApp(app.appId);
+      final globalDir = globalPackageDirForApp(appId);
       if (globalDir != null) {
         await removeRawPathFromUserPath(globalDir);
       }
 
-      _logger.info('Removed Linux shims for ${app.name} from $binDir');
+      _logger.info('Removed Linux shims for $appName from $binDir');
       return;
     }
 
@@ -1009,7 +1041,7 @@ class PathService {
       await _deleteShimSet(name);
     }
 
-    if (app.appId.contains('nodejs') || app.appId == 'node') {
+    if (appId.contains('nodejs') || appId == 'node') {
       final nodeExe = File(p.join(binDir, 'node.exe'));
       if (nodeExe.existsSync()) {
         try {
@@ -1023,12 +1055,12 @@ class PathService {
       }
     }
 
-    final globalDir = globalPackageDirForApp(app.appId);
+    final globalDir = globalPackageDirForApp(appId);
     if (globalDir != null) {
       await removeRawPathFromUserPath(globalDir);
     }
 
-    _logger.info('Removed shims for ${app.name} from $binDir');
+    _logger.info('Removed shims for $appName from $binDir');
   }
 
   Future<void> _createShimSet(String commandName, String targetPath) async {

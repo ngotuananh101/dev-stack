@@ -8,7 +8,7 @@ import '../../../../shared/widgets/app_modal_header.dart';
 import '../../../../shared/widgets/app_text_field.dart';
 import '../../../../shared/utils/app_dialogs.dart';
 import '../../../../shared/utils/modal_sizing.dart';
-import '../../data/databases_provider.dart';
+import '../providers/databases_controller.dart';
 import '../../domain/database_record.dart';
 import '../../../apps/domain/app_model.dart';
 

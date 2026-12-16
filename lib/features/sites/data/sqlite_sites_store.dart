@@ -3,22 +3,26 @@ import 'package:sqlite3/sqlite3.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/database/sqlite_values.dart';
 import '../domain/site_model.dart';
+import '../domain/site_store.dart';
 
-final class SqliteSitesStore {
+final class SqliteSitesStore implements SiteStore {
   final AppDatabase _db;
 
   SqliteSitesStore(this._db);
 
+  @override
   List<SiteModel> list() => _db
       .select('SELECT * FROM sites ORDER BY created_at DESC, id DESC')
       .map(_decode)
       .toList();
 
+  @override
   SiteModel? get(int id) => _db
       .select('SELECT * FROM sites WHERE id = ?', [id])
       .map(_decode)
       .firstOrNull;
 
+  @override
   List<SiteModel> listAutoStartCli() => _db
       .select(
         "SELECT * FROM sites WHERE auto_start = 1 AND site_type = 'cli' ORDER BY id",
@@ -26,8 +30,10 @@ final class SqliteSitesStore {
       .map(_decode)
       .toList();
 
+  @override
   SiteModel insert(SiteModel site) => _db.write(() => _insert(site));
 
+  @override
   List<SiteModel> insertAll(List<SiteModel> sites) =>
       _db.write(() => sites.map(_insert).toList());
 
@@ -39,6 +45,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *
 ''', _values(site)).single,
   );
 
+  @override
   void update(SiteModel site) => _db.write(() {
     _db.execute(
       '''
@@ -50,6 +57,7 @@ UPDATE sites SET domain = ?, root_dir = ?, site_type = ?, php_version = ?,
     );
   });
 
+  @override
   void deleteAll(Iterable<int> ids) => _db.write(() {
     for (final id in ids) {
       _db.execute('DELETE FROM sites WHERE id = ?', [id]);

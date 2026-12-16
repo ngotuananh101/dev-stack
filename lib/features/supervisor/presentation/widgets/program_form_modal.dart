@@ -13,7 +13,7 @@ import '../../../../shared/utils/modal_sizing.dart';
 import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/app_modal_header.dart';
 import '../../../../shared/widgets/app_text_field.dart';
-import '../../data/supervisor_provider.dart';
+import '../providers/supervisor_controller.dart';
 import '../../domain/supervisor_program.dart';
 
 /// Create/edit form for a supervised program.
@@ -127,7 +127,7 @@ class _ProgramFormModalState extends ConsumerState<ProgramFormModal> {
     );
 
     try {
-      await ref.read(supervisorRepositoryProvider).save(program);
+      await ref.read(supervisorControllerProvider).save(program);
       if (mounted) Navigator.of(context).pop(program);
     } catch (e) {
       if (mounted) {

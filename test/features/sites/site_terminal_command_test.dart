@@ -1,14 +1,14 @@
 import 'dart:io';
 
+import 'package:dev_stack/features/sites/data/site_runtime_adapter.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dev_stack/features/sites/presentation/widgets/site_table.dart';
 
 void main() {
   group('Site Terminal Launch Spec', () {
     test(
       'builds Windows powershell command with formatted header and PATH',
       () {
-        final spec = SiteTable.buildTerminalLaunchSpec(
+        final spec = buildTerminalLaunchSpec(
           isLinux: false,
           sitePath: r'C:\Ponta\www\test_site',
           phpDir: r'C:\Ponta\apps\php83',
@@ -29,7 +29,7 @@ void main() {
       () async {
         const root = '/tmp/Dev Stack/site';
         final opened = <String>[];
-        await SiteTable.launchLinuxTerminal(
+        await launchLinuxTerminal(
           sitePath: root,
           phpDir: '/opt/Dev Stack/php',
           domain: 'test.local',
@@ -58,7 +58,7 @@ void main() {
 
     test('reports when no supported Linux terminal can start', () async {
       await expectLater(
-        SiteTable.launchLinuxTerminal(
+        launchLinuxTerminal(
           sitePath: '/tmp/site',
           start: (executable, arguments, workingDirectory) async {
             throw ProcessException(executable, arguments, 'Not found', 2);
@@ -69,7 +69,7 @@ void main() {
     });
 
     test('builds Linux bash launcher command with PATH and banner', () {
-      final spec = SiteTable.buildTerminalLaunchSpec(
+      final spec = buildTerminalLaunchSpec(
         isLinux: true,
         sitePath: '/home/user/.ponta/www/test_site',
         phpDir: '/home/user/.ponta/apps/php83',

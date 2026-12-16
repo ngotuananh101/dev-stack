@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dev_stack/app/providers/logs_bindings.dart';
 import 'package:dev_stack/features/apps/data/apps_provider.dart';
+import 'package:dev_stack/features/logs/data/local_log_files.dart';
+import 'package:dev_stack/features/logs/presentation/providers/logs_controller.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
 import 'package:dev_stack/features/logs/presentation/logs_page.dart';
 import 'package:dev_stack/shared/widgets/terminal_log_view.dart';
@@ -26,12 +29,11 @@ class _PendingApps extends Apps {
 
 void main() {
   late Directory root;
-  late File logFile;
 
   setUp(() {
     root = Directory.systemTemp.createTempSync('catalog_logs_');
-    logFile = File('${root.path}/2026-11-06.log')
-      ..writeAsStringSync('Catalog update failed: missing Redis name\n');
+    File('${root.path}/2026-11-06.log')
+        .writeAsStringSync('Catalog update failed: missing Redis name\n');
   });
   tearDown(() => root.deleteSync(recursive: true));
 
@@ -46,13 +48,26 @@ void main() {
             appsProvider.overrideWith(
               loading ? () => _PendingApps(pending.future) : _FailedApps.new,
             ),
-            logFilesProvider.overrideWith((ref) async => [logFile]),
+            ...logsOverrides(
+              files: LocalLogFiles(logsDirectory: () => root.path),
+            ),
           ],
         );
         // Start real file IO outside the widget test's fake async zone.
+        late ProviderSubscription<LogsViewState> subscription;
         await tester.runAsync(() async {
-          await container.read(logFileContentProvider(logFile.path).future);
+          final loaded = Completer<void>();
+          subscription = container.listen(logsViewProvider, (_, view) {
+            if (view.lines.contains(
+                  'Catalog update failed: missing Redis name',
+                ) &&
+                !loaded.isCompleted) {
+              loaded.complete();
+            }
+          }, fireImmediately: true);
+          await loaded.future.timeout(const Duration(seconds: 5));
         });
+        addTearDown(subscription.close);
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: container,

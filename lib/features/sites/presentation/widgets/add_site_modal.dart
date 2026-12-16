@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -8,9 +6,9 @@ import 'package:dev_stack/core/services/directory_picker.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_size.dart';
 import '../../domain/site_model.dart';
-import '../../../apps/data/apps_provider.dart';
-import '../../../apps/domain/app_model.dart';
-import '../../data/sites_provider.dart';
+import '../../domain/site_php_option.dart';
+import '../../domain/site_validators.dart';
+import '../providers/sites_controller.dart';
 import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/app_modal_header.dart';
 import '../../../../shared/widgets/app_text_field.dart';
@@ -184,38 +182,37 @@ class _AddSiteModalState extends ConsumerState<AddSiteModal> {
 
   @override
   Widget build(BuildContext context) {
-    final appsAsync = ref.watch(appsProvider);
+    // Installed PHP versions are a typed projection from composition; the
+    // Sites form never imports the Apps catalog.
+    final phpOptionsAsync = ref.watch(sitePhpOptionsProvider);
 
-    return appsAsync.when(
-      data: (apps) {
-        final phpApps = apps
-            .where((a) => a.isInstalled && a.groupName == 'php')
-            .toList();
-
+    return phpOptionsAsync.when(
+      data: (phpOptions) {
         // Auto select static or match existing
-        if (_selectedPhpAppId == null && phpApps.isNotEmpty) {
+        if (_selectedPhpAppId == null && phpOptions.isNotEmpty) {
           if (isEdit && widget.initialData!.phpVersion != null) {
-            final match = phpApps.indexWhere(
-              (a) => a.appId.contains(widget.initialData!.phpVersion!),
+            final match = phpOptions.indexWhere(
+              (option) =>
+                  option.appId.contains(widget.initialData!.phpVersion!),
             );
             if (match != -1) {
-              _selectedPhpAppId = phpApps[match].appId;
+              _selectedPhpAppId = phpOptions[match].appId;
             } else {
-              _selectedPhpAppId = phpApps.first.appId;
+              _selectedPhpAppId = phpOptions.first.appId;
             }
           } else {
-            _selectedPhpAppId = phpApps.first.appId;
+            _selectedPhpAppId = phpOptions.first.appId;
           }
         }
 
-        return _buildUI(context, phpApps);
+        return _buildUI(context, phpOptions);
       },
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text('Error loading apps: $e')),
     );
   }
 
-  Widget _buildUI(BuildContext context, List<AppModel> phpApps) {
+  Widget _buildUI(BuildContext context, List<SitePhpOption> phpOptions) {
     final dims = modalDimensions(context, ModalSize.xl);
     return Material(
       color: Colors.transparent,
@@ -317,7 +314,9 @@ class _AddSiteModalState extends ConsumerState<AddSiteModal> {
                                     if (value == null || value.isEmpty) {
                                       return 'Please select a directory';
                                     }
-                                    if (!Directory(value).existsSync()) {
+                                    if (!ref
+                                        .read(sitesProvider.notifier)
+                                        .directoryExists(value)) {
                                       return 'Directory does not exist';
                                     }
                                     return null;
@@ -414,7 +413,7 @@ class _AddSiteModalState extends ConsumerState<AddSiteModal> {
                                 return 'Please enter a target URL';
                               }
                               try {
-                                Sites.validateProxyTarget(value);
+                                validateSiteProxyTarget(value);
                               } on ArgumentError catch (e) {
                                 return e.message.toString();
                               }
@@ -457,11 +456,11 @@ class _AddSiteModalState extends ConsumerState<AddSiteModal> {
                                             LucideIcons.chevronDown,
                                             size: 16,
                                           ),
-                                          items: phpApps.map((app) {
+                                          items: phpOptions.map((option) {
                                             return DropdownMenuItem(
-                                              value: app.appId,
+                                              value: option.appId,
                                               child: Text(
-                                                app.name,
+                                                option.name,
                                                 style: const TextStyle(
                                                   fontSize: AppTextSize.xs,
                                                   color: AppColors.textPrimary,

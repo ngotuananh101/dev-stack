@@ -1,8 +1,9 @@
 import 'dart:io';
 
+import 'package:dev_stack/app/providers/databases_bindings.dart';
 import 'package:dev_stack/core/database/app_database_provider.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
-import 'package:dev_stack/features/databases/data/databases_provider.dart';
+import 'package:dev_stack/features/databases/presentation/providers/databases_controller.dart';
 import 'package:dev_stack/features/databases/domain/database_record.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -47,7 +48,10 @@ printf '%s\n' "$@" >> "$0.calls"
       final chmod = await Process.run('chmod', ['700', cli.path]);
       expect(chmod.exitCode, 0, reason: '${chmod.stderr}');
       final container = ProviderContainer.test(
-        overrides: [appDatabaseProvider.overrideWithValue(db)],
+        overrides: [
+          ...databasesOverrides(),
+          appDatabaseProvider.overrideWithValue(db),
+        ],
       );
       final subscription = container.listen(databasesProvider, (_, _) {});
       addTearDown(subscription.close);

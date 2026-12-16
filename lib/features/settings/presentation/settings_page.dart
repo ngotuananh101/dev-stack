@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:dev_stack/core/services/directory_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,10 +9,9 @@ import '../../../core/config/app_config.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_size.dart';
 import '../../../shared/utils/app_dialogs.dart';
-import '../../apps/data/apps_provider.dart';
-import '../../sites/data/sites_provider.dart';
-import '../../../core/services/ssl_service.dart';
-import '../data/settings_provider.dart';
+import '../../../../core/services/ssl_preference.dart'
+    show SslInstallProgress, InstallStatus;
+import 'providers/settings_controller.dart';
 import 'widgets/system_info_modal.dart';
 
 import 'package:dev_stack/shared/widgets/app_button.dart';
@@ -30,24 +28,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final settingsAsync = ref.watch(settingsProvider);
-    final appsAsync = ref.watch(appsProvider);
-    final sslAsync = ref.watch(sslServiceProvider);
+    final settingsAsync = ref.watch(settingsViewProvider);
+    final sslStatus = ref.watch(sslStatusProvider);
 
     return Scaffold(
       backgroundColor: AppColors.background,
       body: settingsAsync.when(
-        data: (settings) {
-          final installedPhps =
-              appsAsync.value
-                  ?.where((a) => a.isInstalled && a.groupName == 'php')
-                  .toList() ??
-              [];
-
-          final currentDefaultPhp = installedPhps
-              .where((a) => a.isDefault)
-              .map((a) => a.appId)
-              .firstOrNull;
+        data: (view) {
+          final settings = view.settings;
+          final currentDefaultPhp = view.defaultPhp;
+          final installedPhps = view.phpVersions;
 
           return SingleChildScrollView(
             padding: const EdgeInsets.all(32.0),
@@ -78,10 +68,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       subtitle:
                           'Choose which PHP version to use as system default',
                       value: currentDefaultPhp,
-                      items: installedPhps.map((a) => a.appId).toList(),
+                      items: [for (final option in installedPhps) option.appId],
                       onChanged: (val) {
                         if (val != null) {
-                          ref.read(appsProvider.notifier).changeDefaultPhp(val);
+                          ref
+                              .read(settingsControllerProvider)
+                              .setDefaultPhp(val);
                         }
                       },
                       placeholder: 'No PHP version installed',
@@ -92,8 +84,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       subtitle: 'Template for new site domain names',
                       value: settings.siteTemplate,
                       onChanged: (val) => ref
-                          .read(settingsProvider.notifier)
-                          .updateField(siteTemplate: val),
+                          .read(settingsControllerProvider)
+                          .updateSiteTemplate(val),
                     ),
                   ],
                 ),
@@ -107,8 +99,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       subtitle: 'Keep app running in background when closed',
                       value: settings.minimizeToTray,
                       onChanged: (val) => ref
-                          .read(settingsProvider.notifier)
-                          .updateField(minimizeToTray: val),
+                          .read(settingsControllerProvider)
+                          .setMinimizeToTray(val),
                     ),
                     const Divider(color: AppColors.border, height: 32),
                     // Named for what the switch does, not for one platform:
@@ -120,8 +112,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           'Launch DevStack automatically when you sign in',
                       value: settings.autoStartWithWindows,
                       onChanged: (val) => ref
-                          .read(settingsProvider.notifier)
-                          .updateField(autoStartWithWindows: val),
+                          .read(settingsControllerProvider)
+                          .setAutoStartWithWindows(val),
                     ),
                   ],
                 ),
@@ -138,26 +130,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           'Off (default) binds to 127.0.0.1 only — recommended '
                           'unless you need to test from another device.',
                       value: settings.allowLanAccess,
-                      onChanged: (val) async {
-                        await ref
-                            .read(settingsProvider.notifier)
-                            .updateField(allowLanAccess: val);
-                        if (!mounted) return;
-
-                        // Rewrite global and per-site configs first, then restart
-                        // installed webservers once with the new bind address.
-                        await ref
-                            .read(appsProvider.notifier)
-                            .reconfigureWebservers(restartRunning: false);
-                        if (!mounted) return;
-                        await ref
-                            .read(sitesProvider.notifier)
-                            .regenerateAllVhosts(restartWebserver: false);
-                        if (!mounted) return;
-                        await ref
-                            .read(appsProvider.notifier)
-                            .restartRunningWebservers();
-                      },
+                      onChanged: (val) => ref
+                          .read(settingsControllerProvider)
+                          .setAllowLanAccess(val, isActive: () => mounted),
                     ),
                     const Divider(color: AppColors.border, height: 32),
                     _buildSwitchSetting(
@@ -171,8 +146,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           'untrusted networks.',
                       value: settings.allowInsecureSsl,
                       onChanged: (val) => ref
-                          .read(settingsProvider.notifier)
-                          .updateField(allowInsecureSsl: val),
+                          .read(settingsControllerProvider)
+                          .setAllowInsecureSsl(val),
                     ),
                   ],
                 ),
@@ -192,14 +167,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       title: 'Root Certificate',
                       subtitle:
                           'Status of custom SSL root certificate (mkcert)',
-                      status: sslAsync.when(
-                        data: (installed) =>
-                            installed ? 'Installed' : 'Not Installed',
-                        loading: () => 'Checking...',
-                        error: (e, s) => 'Error',
-                      ),
-                      isSuccess: sslAsync.value == true,
-                      actions: sslAsync.value == true
+                      status: sslStatus.loading
+                          ? 'Checking...'
+                          : sslStatus.failed
+                          ? 'Error'
+                          : (sslStatus.installed
+                                ? 'Installed'
+                                : 'Not Installed'),
+                      isSuccess: sslStatus.installed,
+                      actions: sslStatus.installed
                           ? [
                               _StatusAction(
                                 label: 'Reinstall',
@@ -210,12 +186,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                                   // privileged step is already sanctioned;
                                   // asking again would be a second yes for
                                   // the same action.
-                                  () => ref
-                                      .read(sslServiceProvider.notifier)
-                                      .initializeRootCA(
-                                        askPermission: (_) async => true,
-                                        onProgress: _showSslProgress,
-                                      ),
+                                  () => sslStatus.actions.install(
+                                    askPermission: (_) async => true,
+                                    onProgress: _showSslProgress,
+                                  ),
                                 ),
                               ),
                               _StatusAction(
@@ -230,12 +204,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                                 color: AppColors.successStrong,
                                 onTap: () => _handleSslAction(
                                   'Install',
-                                  () => ref
-                                      .read(sslServiceProvider.notifier)
-                                      .initializeRootCA(
-                                        askPermission: (_) async => true,
-                                        onProgress: _showSslProgress,
-                                      ),
+                                  () => sslStatus.actions.install(
+                                    askPermission: (_) async => true,
+                                    onProgress: _showSslProgress,
+                                  ),
                                 ),
                               ),
                             ],
@@ -391,25 +363,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     setState(() => _isMigrating = true);
 
     try {
-      final notifier = ref.read(settingsProvider.notifier);
+      final controller = ref.read(settingsControllerProvider);
 
-      // Migrate data
-      final sourceExists = Directory(oldDir).existsSync();
-      if (sourceExists) {
-        final success = await notifier.migrateBaseDir(oldDir, newDir);
-        if (!success && context.mounted) {
-          AppDialogs.showError(
-            context,
-            title: 'Migration failed',
-            message: 'The data could not be migrated. Base directory was NOT changed.',
-          );
-          setState(() => _isMigrating = false);
-          return;
-        }
+      // Migrate data; a nonexistent source is not a failure, and a throwing
+      // stage leaves the stored preference untouched.
+      final outcome = await controller.changeBaseDirectory(oldDir, newDir);
+      if (outcome == BaseDirectoryChangeOutcome.failed && context.mounted) {
+        AppDialogs.showError(
+          context,
+          title: 'Migration failed',
+          message:
+              'The data could not be migrated. Base directory was NOT changed.',
+        );
+        setState(() => _isMigrating = false);
+        return;
       }
-
-      // Persist new baseDir
-      await notifier.updateField(baseDir: newDir);
 
       setState(() => _isMigrating = false);
 
@@ -459,14 +427,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 // process. exit(0) alone skips stopAllServicesQuietly() and
                 // orphans detached webservers (nginx/apache) holding their
                 // ports, which then conflict with the new base directory on
-                // the next launch.
+                // the next launch. Best effort: a stop failure still exits.
+                final controller = ref.read(settingsControllerProvider);
                 try {
-                  await ref
-                      .read(appsProvider.notifier)
-                      .stopAllServicesQuietly();
+                  await controller.stopServicesForRestart();
                 } catch (_) {}
                 if (ctx.mounted) Navigator.of(ctx).pop();
-                exit(0);
+                controller.exitForRestart();
               },
               style: AppButtonStyle.primary,
             ),
@@ -1024,7 +991,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       confirmBtnText: 'UNINSTALL ANYWAY',
       onConfirm: () => _handleSslAction(
         'Uninstall',
-        () => ref.read(sslServiceProvider.notifier).uninstallRootCA(),
+        () => ref.read(sslStatusProvider).actions.uninstall(),
       ),
     );
   }
@@ -1036,11 +1003,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     // Show an initial feedback toast (optional, but helps UX)
     AppDialogs.showToast(context, '$actionName SSL Root Certificate...');
 
+    // The status projection reads the last action's outcome: clear it first so
+    // a previous failure cannot label this action as failed too.
+    ref.read(sslStatusProvider).actions.begin();
     await action();
     if (!mounted) return;
 
-    final sslState = ref.read(sslServiceProvider);
-    if (sslState.hasError) {
+    if (ref.read(sslStatusProvider).failed) {
       AppDialogs.showError(
         context,
         title: 'SSL Root Certificate failed',

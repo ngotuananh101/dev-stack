@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dev_stack/app/providers/apps_bindings.dart';
 import 'package:dev_stack/core/config/app_config.dart';
 import 'package:dev_stack/core/services/log_service.dart';
 import 'package:dev_stack/features/apps/data/app_installer_service.dart';
@@ -197,6 +198,7 @@ void main() {
         repository = _FakeRepository([webserver, pma, php]);
         container = ProviderContainer.test(
           overrides: [
+            ...appsOverrides(logInfo: (_) {}),
             appsRepositoryProvider.overrideWith((ref) async => repository),
             appServiceManagerProvider.overrideWithValue(manager),
             appInstallerServiceProvider.overrideWith(
@@ -258,9 +260,13 @@ void main() {
       test(
         'webserver restart failure surfaces app error and preserves autoStart',
         () async {
-          final restartManager = _RestartFailureManager(logger, manager.configFile);
+          final restartManager = _RestartFailureManager(
+            logger,
+            manager.configFile,
+          );
           final restartContainer = ProviderContainer.test(
             overrides: [
+              ...appsOverrides(logInfo: (_) {}),
               appsRepositoryProvider.overrideWith((ref) async => repository),
               appServiceManagerProvider.overrideWithValue(restartManager),
               appInstallerServiceProvider.overrideWith(
@@ -439,96 +445,92 @@ void main() {
         },
       );
 
-      test(
-        'optional extension prep failure does not swallow manager.start failure',
-        () async {
-          final phpIni = File(p.join(phpDir.path, 'php.ini'));
-          phpIni.writeAsBytesSync([0x80, 0xff, 0xfe, 0x41, 0x42]);
-          final startError = Exception('simulated manager.start failure');
-          final failingManager = _StartFailureManager.withError(
-            logger,
-            startError,
-          );
-          final failingContainer = ProviderContainer.test(
-            overrides: [
-              appsRepositoryProvider.overrideWith((ref) async => repository),
-              appServiceManagerProvider.overrideWithValue(failingManager),
-              appInstallerServiceProvider.overrideWith(
-                (ref) => AppInstallerService(logger, ref),
-              ),
-            ],
-          );
-          addTearDown(failingContainer.dispose);
-          await failingContainer.read(appsProvider.future);
+      test('optional extension prep failure does not swallow manager.start failure', () async {
+        final phpIni = File(p.join(phpDir.path, 'php.ini'));
+        phpIni.writeAsBytesSync([0x80, 0xff, 0xfe, 0x41, 0x42]);
+        final startError = Exception('simulated manager.start failure');
+        final failingManager = _StartFailureManager.withError(
+          logger,
+          startError,
+        );
+        final failingContainer = ProviderContainer.test(
+          overrides: [
+            ...appsOverrides(logInfo: (_) {}),
+            appsRepositoryProvider.overrideWith((ref) async => repository),
+            appServiceManagerProvider.overrideWithValue(failingManager),
+            appInstallerServiceProvider.overrideWith(
+              (ref) => AppInstallerService(logger, ref),
+            ),
+          ],
+        );
+        addTearDown(failingContainer.dispose);
+        await failingContainer.read(appsProvider.future);
 
-          await failingContainer
-              .read(appsProvider.notifier)
-              .startService(webserver);
+        await failingContainer
+            .read(appsProvider.notifier)
+            .startService(webserver);
 
-          expect(webserver.autoStartService, isFalse);
-          expect(repository.saved, isEmpty);
-          final appError = failingContainer.read(appErrorProvider);
-          expect(appError, isNotNull);
-          expect(appError, contains('simulated manager.start failure'));
-        },
-      );
+        expect(webserver.autoStartService, isFalse);
+        expect(repository.saved, isEmpty);
+        final appError = failingContainer.read(appErrorProvider);
+        expect(appError, isNotNull);
+        expect(appError, contains('simulated manager.start failure'));
+      });
     });
   }
 
-  test(
-    'autoStartService webserver loads synced config at startup',
-    () async {
-      final server = 'nginx';
-      final webserver = AppModel(
-        appId: server,
-        name: server,
-        categories: const ['webserver'],
-        groupName: 'webserver',
-        isInstalled: true,
-        autoStartService: true,
-        location: p.join(root.path, server),
-      );
-      final pma = AppModel(
-        appId: 'phpMyAdmin',
-        name: 'phpMyAdmin',
-        categories: const ['tool'],
-        isInstalled: true,
-        location: p.join(root.path, 'pma-new'),
-      );
-      final phpDir = Directory(p.join(root.path, 'php', 'php-8.3-char'))
-        ..createSync(recursive: true);
-      final php = AppModel(
-        appId: 'php-8.3',
-        name: 'PHP 8.3',
-        categories: const ['language'],
-        groupName: 'php',
-        isInstalled: true,
-        isDefault: true,
-        location: phpDir.path,
-      );
-      final configFile = File(
-        p.join(AppConfig.vhostsDir, server, 'integrations', 'phpmyadmin.conf'),
-      );
-      final manager = _CompleterManager(logger, configFile);
-      final repository = _FakeRepository([webserver, pma, php]);
-      final container = ProviderContainer.test(
-        overrides: [
-          appsRepositoryProvider.overrideWith((ref) async => repository),
-          appServiceManagerProvider.overrideWithValue(manager),
-          appInstallerServiceProvider.overrideWith(
-            (ref) => AppInstallerService(logger, ref),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
+  test('autoStartService webserver loads synced config at startup', () async {
+    final server = 'nginx';
+    final webserver = AppModel(
+      appId: server,
+      name: server,
+      categories: const ['webserver'],
+      groupName: 'webserver',
+      isInstalled: true,
+      autoStartService: true,
+      location: p.join(root.path, server),
+    );
+    final pma = AppModel(
+      appId: 'phpMyAdmin',
+      name: 'phpMyAdmin',
+      categories: const ['tool'],
+      isInstalled: true,
+      location: p.join(root.path, 'pma-new'),
+    );
+    final phpDir = Directory(p.join(root.path, 'php', 'php-8.3-char'))
+      ..createSync(recursive: true);
+    final php = AppModel(
+      appId: 'php-8.3',
+      name: 'PHP 8.3',
+      categories: const ['language'],
+      groupName: 'php',
+      isInstalled: true,
+      isDefault: true,
+      location: phpDir.path,
+    );
+    final configFile = File(
+      p.join(AppConfig.vhostsDir, server, 'integrations', 'phpmyadmin.conf'),
+    );
+    final manager = _CompleterManager(logger, configFile);
+    final repository = _FakeRepository([webserver, pma, php]);
+    final container = ProviderContainer.test(
+      overrides: [
+        ...appsOverrides(logInfo: (_) {}),
+        appsRepositoryProvider.overrideWith((ref) async => repository),
+        appServiceManagerProvider.overrideWithValue(manager),
+        appInstallerServiceProvider.overrideWith(
+          (ref) => AppInstallerService(logger, ref),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
 
-      await container.read(appsProvider.future);
-      manager.startGate.complete();
-      await manager.started.future;
-      await pumpEventQueue(times: 20);
+    await container.read(appsProvider.future);
+    manager.startGate.complete();
+    await manager.started.future;
+    await pumpEventQueue(times: 20);
 
-      expect(manager.loadedConfig, contains('pma-new'));
-      expect(manager.running, isTrue);
-    },
-  );
+    expect(manager.loadedConfig, contains('pma-new'));
+    expect(manager.running, isTrue);
+  });
 }

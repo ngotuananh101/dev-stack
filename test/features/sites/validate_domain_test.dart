@@ -1,29 +1,29 @@
-import 'package:dev_stack/features/sites/data/sites_provider.dart';
+import 'package:dev_stack/features/sites/domain/site_validators.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  group('Sites.validateDomain', () {
+  group('validateSiteDomain', () {
     test('accepts a well-formed domain', () {
-      expect(Sites.validateDomain('example.test'), 'example.test');
-      expect(Sites.validateDomain('my-site.local'), 'my-site.local');
-      expect(Sites.validateDomain('a.b.c'), 'a.b.c');
+      expect(validateSiteDomain('example.test'), 'example.test');
+      expect(validateSiteDomain('my-site.local'), 'my-site.local');
+      expect(validateSiteDomain('a.b.c'), 'a.b.c');
     });
 
     test('rejects empty and overlong', () {
-      expect(() => Sites.validateDomain(''), throwsArgumentError);
-      expect(() => Sites.validateDomain('a' * 260), throwsArgumentError);
+      expect(() => validateSiteDomain(''), throwsArgumentError);
+      expect(() => validateSiteDomain('a' * 260), throwsArgumentError);
     });
 
     test('rejects path-traversal and separator characters', () {
-      expect(() => Sites.validateDomain('../etc'), throwsArgumentError);
-      expect(() => Sites.validateDomain('a/b'), throwsArgumentError);
-      expect(() => Sites.validateDomain('a\\b'), throwsArgumentError);
+      expect(() => validateSiteDomain('../etc'), throwsArgumentError);
+      expect(() => validateSiteDomain('a/b'), throwsArgumentError);
+      expect(() => validateSiteDomain('a\\b'), throwsArgumentError);
     });
 
     test('rejects domains with dots-only or leading/trailing dash', () {
-      expect(() => Sites.validateDomain('..'), throwsArgumentError);
-      expect(() => Sites.validateDomain('-bad'), throwsArgumentError);
-      expect(() => Sites.validateDomain('bad-'), throwsArgumentError);
+      expect(() => validateSiteDomain('..'), throwsArgumentError);
+      expect(() => validateSiteDomain('-bad'), throwsArgumentError);
+      expect(() => validateSiteDomain('bad-'), throwsArgumentError);
     });
   });
 }

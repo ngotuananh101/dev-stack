@@ -196,7 +196,7 @@ The `.deb`/`.rpm` post-install hook (`packaging/linux/postinstall.sh`) refreshes
 
 ## 🏛️ Architecture & Design Patterns
 
-The codebase follows **Clean Architecture** principles and leverages **Riverpod** for reactive state management:
+The approved target is **Clean Architecture with explicit feature boundaries**, using **Riverpod** for reactive state management and composition. The tree below is the current feature-first layout; the approved direction, layer rules, and rollout phases live in the [Clean Architecture roadmap](docs/superpowers/specs/2026-12-11-pragmatic-clean-architecture-design.md). Legacy dependency profiles that still exist in some features are inventoried with an owner and removal phase in [`tool/architecture_legacy_edges.json`](tool/architecture_legacy_edges.json); `dart run tool/check_architecture.dart` (also run by the Verify workflow) rejects new edges. Future feature work follows the boundaries summarized in [the project rules](CLAUDE.md).
 
 ```
 lib/

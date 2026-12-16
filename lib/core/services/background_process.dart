@@ -9,6 +9,24 @@ import 'log_service.dart';
 abstract final class BackgroundProcess {
   static const startMode = ProcessStartMode.detached;
 
+  /// Test-only replacement for [run]. Null in production, so the real process
+  /// path below stays the only one that executes. Lets certificate-flow tests
+  /// pin results without spawning mkcert, openssl or a package manager.
+  @visibleForTesting
+  static Future<ProcessResult> Function(
+    String executable,
+    List<String> arguments,
+  )?
+  debugRun;
+
+  /// Test-only replacement for [runElevated], with the same production default.
+  @visibleForTesting
+  static Future<ProcessResult> Function(
+    String executable,
+    List<String> arguments,
+  )?
+  debugRunElevated;
+
   /// Starts a long-running managed process without displaying a console.
   ///
   /// On Windows, Dart tracks the GUI-subsystem wscript host, which waits for
@@ -170,6 +188,10 @@ abstract final class BackgroundProcess {
     Encoding? stdoutEncoding = systemEncoding,
     Encoding? stderrEncoding = systemEncoding,
   }) async {
+    final override = debugRun;
+    if (override != null) {
+      return override(executable, arguments);
+    }
     if (!Platform.isWindows) {
       return Process.run(
         executable,
@@ -315,6 +337,10 @@ abstract final class BackgroundProcess {
     void Function(String)? logInfo,
     Future<ProcessResult> Function(String, List<String>)? runProcess,
   }) async {
+    final override = debugRunElevated;
+    if (override != null) {
+      return override(executable, arguments);
+    }
     final onLinux = isLinux ?? Platform.isLinux;
     if (onLinux) {
       final elevated = buildLinuxElevatedArgs(executable, arguments);

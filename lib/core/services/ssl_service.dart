@@ -1,31 +1,134 @@
+import 'dart:async';
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:path/path.dart' as p;
-import '../../features/settings/data/settings_provider.dart';
+
 import '../config/app_config.dart';
+
 import 'package:dev_stack/core/services/background_process.dart';
 import 'package:dev_stack/core/services/log_service.dart';
 import 'package:dev_stack/core/services/ssl_install_declines.dart';
+import 'package:dev_stack/core/services/ssl_preference.dart';
 
-part 'ssl_service.g.dart';
+/// Status projection for the local certificate authority.
+///
+/// This is a plain class rather than a Riverpod notifier: the adapter needs
+/// only a stored bool to read, listen to and write, so composition can adapt
+/// the one Settings source to [SslCertificatePreference] without core
+/// importing the Settings feature. The provider that owns the instance lives
+/// in `lib/app/providers`.
+class SslService {
+  SslService(this._preference);
 
-@Riverpod(keepAlive: true)
-class SslService extends _$SslService {
-  @override
-  Future<bool> build() async {
-    // Safely listen to settings changes and update state manually
-    ref.listen(settingsProvider, (previous, next) {
-      next.whenData((settings) {
-        state = AsyncValue.data(settings.isSslInstalled);
-      });
+  final SslCertificatePreference _preference;
+
+  bool _installed = false;
+  bool _loaded = false;
+  Object? _error;
+  bool _disposed = false;
+  void Function()? _stopListening;
+  Completer<void>? _ready;
+  final List<void Function(bool?)> _statusListeners = [];
+
+  bool get isInstalled => _installed;
+  bool get hasError => _error != null;
+  Object? get error => _error;
+
+  /// Whether the first stored flag has been read, like the old async build's
+  /// completed state.
+  bool get isReady => _loaded;
+
+  /// Starts listening to the preference and completes with the stored flag.
+  ///
+  /// A null preference value means the Settings read has not finished yet; the
+  /// listener keeps the state unknown until a real bool arrives, exactly like
+  /// the previous async build. [ready] completes at that point, so callers
+  /// that must not act before it (the startup install) can await it without
+  /// blocking the desktop startup stages, which never await this service.
+  Future<bool> start() async {
+    final ready = _ready = Completer<void>();
+    _stopListening = _preference.listen((installed) {
+      if (_disposed || installed == null) return;
+      _error = null;
+      _loaded = true;
+      _installed = installed;
+      if (!ready.isCompleted) ready.complete();
+      _emitStatus();
     });
-
-    final settings = await ref.read(settingsProvider.future);
-    return settings.isSslInstalled;
+    final stored = _preference.read();
+    if (stored != null) {
+      _loaded = true;
+      _installed = stored;
+    }
+    if (_loaded) {
+      if (!ready.isCompleted) ready.complete();
+      _emitStatus();
+    }
+    return _installed;
   }
 
-  bool get _isInstalled => state.value ?? false;
+  /// Completes once the first stored flag is known, or immediately when the
+  /// service was never started (nothing to wait for).
+  Future<void> get ready async {
+    final pending = _ready;
+    if (pending == null || pending.isCompleted) return;
+    await pending.future;
+  }
+
+  /// Observes the runtime status exactly like the old notifier's `AsyncValue`:
+  /// a known bool for a data frame, and null while loading or after an error.
+  /// The listener fires immediately with the current status so a new observer
+  /// starts from the same baseline, and returns its removal callback.
+  void Function() addStatusListener(void Function(bool?) listener) {
+    _statusListeners.add(listener);
+    listener(_status);
+    return () => _statusListeners.remove(listener);
+  }
+
+  /// The old `AsyncValue` shape: a known bool only for a loaded, non-error
+  /// state; loading and error frames are unknown.
+  bool? get _status => _loaded && _error == null ? _installed : null;
+
+  void _emitStatus() {
+    if (_disposed) return;
+    for (final listener in List.of(_statusListeners)) {
+      listener(_status);
+    }
+  }
+
+  /// Clears the previous action's outcome, matching the old notifier whose
+  /// next state replaced an earlier error. Composition exposes this as the
+  /// Settings action's `begin` so the page can reset it before each action.
+  void beginAction() => _beginAction();
+
+  void _beginAction() {
+    if (_error == null) return;
+    _error = null;
+    // Publish the restored data frame now, so a failure cannot be observed
+    // after an action that starts but ends without a result of its own (for
+    // example an uninstall whose mkcert binary is missing).
+    _emitStatus();
+  }
+
+  void _succeed(bool installed) {
+    _error = null;
+    _loaded = true;
+    _installed = installed;
+    _emitStatus();
+  }
+
+  void dispose() {
+    _disposed = true;
+    _stopListening?.call();
+  }
+
+  bool get _isInstalled => _installed;
+
+  /// Test-only replacement for the status probe. Null in production, so the
+  /// real mkcert/openssl probe below stays the only path that runs.
+  @visibleForTesting
+  static Future<bool> Function()? debugStatusProbe;
 
   /// Bundled mkcert asset name for the host platform. Windows keeps the
   /// legacy unversioned `mkcert.exe`; Linux picks the versioned binary whose
@@ -43,7 +146,13 @@ class SslService extends _$SslService {
     return 'mkcert-v1.4.4-linux-amd64';
   }
 
+  /// Test-only replacement for the bundled mkcert lookup. Null in production.
+  @visibleForTesting
+  static String? debugMkcertPath;
+
   String get _mkcertPath {
+    final probe = debugMkcertPath;
+    if (probe != null) return probe;
     final binCopy = p.join(AppConfig.binDir, 'mkcert');
     final assetName = mkcertAssetBasename();
 
@@ -108,7 +217,17 @@ class SslService extends _$SslService {
     return binCopy;
   }
 
-  Future<bool> checkStatus() async {
+  /// Answers whether the CA is installed and trusted.
+  ///
+  /// The probe is injectable so tests can pin the install/uninstall state
+  /// transitions without running mkcert, openssl or touching a trust store.
+  Future<bool> checkStatus() {
+    final probe = debugStatusProbe;
+    if (probe != null) return probe();
+    return _probeStatus();
+  }
+
+  Future<bool> _probeStatus() async {
     try {
       // `mkcert -CAROOT` prints the configured path even before a CA has been
       // created, so checking its output alone would make this method create a
@@ -519,8 +638,10 @@ class SslService extends _$SslService {
     Future<bool> Function(SslInstallPrompt prompt)? askPermission,
     void Function(SslInstallProgress progress)? onProgress,
   }) async {
-    // Wait for the build process to finish so we have the correct state
-    await future;
+    // The startup install used to await the Settings-backed build first, so no
+    // certificate probe or prompt ran while the stored flag was still loading.
+    await ready;
+    _beginAction();
 
     final declines = _declines;
     final username =
@@ -539,14 +660,16 @@ class SslService extends _$SslService {
 
     if (isActuallyInstalled) {
       // CA is properly installed and trusted
-      if (state.value != true) {
+      if (_installed != true) {
         AppLogger.info(
           'SSL is already installed in system, updating database status...',
         );
-        await ref
-            .read(settingsProvider.notifier)
-            .updateField(isSslInstalled: true);
-        state = const AsyncValue.data(true);
+        await _preference.write(true);
+        _succeed(true);
+      } else {
+        // Verified installed with no preference change: still a successful
+        // data frame, so any earlier action error stops being reported.
+        _succeed(true);
       }
       await generateSiteCert('localhost');
       // The NSS store is a separate trust store from the system one: the CA
@@ -559,7 +682,7 @@ class SslService extends _$SslService {
     }
 
     // If DB says installed but checkStatus() says not, log the discrepancy
-    if (state.value == true) {
+    if (_installed == true) {
       AppLogger.warning(
         'Database says SSL is installed, but verification failed. Will attempt reinstall...',
       );
@@ -627,11 +750,8 @@ class SslService extends _$SslService {
                 ),
               ),
             );
-            state = AsyncValue.error(
-              Exception(
-                'mkcert installation failed with exit code ${result.exitCode}',
-              ),
-              StackTrace.current,
+            _fail(
+              'mkcert installation failed with exit code ${result.exitCode}',
             );
             return;
           }
@@ -645,8 +765,8 @@ class SslService extends _$SslService {
 
       final isInstalledNow = await checkStatus();
       if (isInstalledNow) {
-        final settingsNotifier = ref.read(settingsProvider.notifier);
-        await settingsNotifier.updateField(isSslInstalled: true);
+        await _preference.write(true);
+        _succeed(true);
         await generateSiteCert('localhost');
         AppLogger.info('SSL Root CA successfully installed and trusted');
         // Reported before the package step below: that step has its own start
@@ -674,11 +794,18 @@ class SslService extends _$SslService {
           'run: ${certutilInstallHint()}',
         );
       }
-      state = AsyncValue.data(isInstalledNow);
+      _succeed(isInstalledNow);
     } catch (e) {
       AppLogger.error('Failed to initialize Root CA: $e');
-      state = AsyncValue.error(e, StackTrace.current);
+      _fail(e);
     }
+  }
+
+  void _fail(Object error) {
+    _error = error;
+    // An error frame carries no known bool, exactly like AsyncError: observers
+    // see an unknown status until the next data frame.
+    _emitStatus();
   }
 
   SslInstallPrompt _rootCaPrompt(String executable, List<String> arguments) {
@@ -756,10 +883,9 @@ class SslService extends _$SslService {
     }
 
     final refreshArgs = packageRefreshArgs(package.packageManager);
-    final installArgs = packageInstallArgs(
-      package.packageManager,
-      [package.packageName],
-    );
+    final installArgs = packageInstallArgs(package.packageManager, [
+      package.packageName,
+    ]);
     final prompt = SslInstallPrompt(
       title: 'Install certificate support?',
       message:
@@ -845,6 +971,7 @@ class SslService extends _$SslService {
   }
 
   Future<void> uninstallRootCA() async {
+    _beginAction();
     try {
       if (!File(_mkcertPath).existsSync()) return;
 
@@ -872,12 +999,7 @@ class SslService extends _$SslService {
         AppLogger.error(
           'mkcert -uninstall failed with exit code ${result.exitCode}',
         );
-        state = AsyncValue.error(
-          Exception(
-            'mkcert uninstallation failed with exit code ${result.exitCode}',
-          ),
-          StackTrace.current,
-        );
+        _fail('mkcert uninstallation failed with exit code ${result.exitCode}');
         return;
       }
 
@@ -888,48 +1010,12 @@ class SslService extends _$SslService {
         } catch (_) {}
       }
 
-      await ref
-          .read(settingsProvider.notifier)
-          .updateField(isSslInstalled: false);
-      state = const AsyncValue.data(false);
+      await _preference.write(false);
+      _succeed(false);
       AppLogger.info('SSL Root CA successfully uninstalled');
     } catch (e) {
       AppLogger.error('Failed to uninstall Root CA: $e');
-      state = AsyncValue.error(e, StackTrace.current);
+      _fail(e);
     }
   }
-}
-
-/// A privileged step waiting on the user's approval: what it does, why, and
-/// the exact command that will run.
-@immutable
-class SslInstallPrompt {
-  const SslInstallPrompt({
-    required this.title,
-    required this.message,
-    required this.command,
-  });
-
-  final String title;
-  final String message;
-  final String command;
-}
-
-/// Where a privileged install is: the caller shows [message] to the user, and
-/// [status] tells it which shape to use — a toast for the start and the
-/// success, an alert for a failure.
-@immutable
-class SslInstallProgress {
-  const SslInstallProgress({required this.status, required this.message});
-
-  final InstallStatus status;
-  final String message;
-}
-
-enum InstallStatus {
-  /// The command has been started; it may still be waiting on the desktop's
-  /// authentication dialog.
-  starting,
-  succeeded,
-  failed,
 }

@@ -1,14 +1,16 @@
 import 'dart:async';
-import 'package:dev_stack/features/sites/data/cli_process_manager.dart';
 import 'package:dev_stack/features/sites/domain/site_model.dart';
+import 'package:dev_stack/features/sites/domain/site_runtime.dart';
+import 'package:dev_stack/features/sites/presentation/providers/sites_controller.dart';
 import 'package:dev_stack/features/sites/presentation/widgets/site_logs_modal.dart';
 import 'package:dev_stack/features/sites/presentation/widgets/site_table.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-class FakeCliProcessManager extends CliProcessManager {
+class FakeRuntime implements SiteRuntime {
   final StreamController<int> _controller = StreamController<int>.broadcast();
   final Set<int> _runningSites = {};
   int startCalls = 0;
@@ -51,11 +53,26 @@ class FakeCliProcessManager extends CliProcessManager {
   }
 
   @override
-  void dispose() {
-    _controller.close();
-    super.dispose();
-  }
+  List<String> getLogBuffer(int siteId) => const [];
+
+  @override
+  Stream<String> getLogStream(int siteId) => const Stream.empty();
+
+  @override
+  void clearLogs(int siteId) {}
+
+  @override
+  Future<void> openLogFile(String domain) async {}
+
+  @override
+  Future<void> openTerminal(SiteModel site) async {}
+
+  void dispose() => _controller.close();
 }
+
+List<Override> _overrides([FakeRuntime? runtime]) => [
+  siteRuntimeProvider.overrideWithValue(runtime ?? FakeRuntime()),
+];
 
 void main() {
   testWidgets('SiteTable renders CLI badge, tooltip, and action buttons', (
@@ -76,6 +93,7 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
+        overrides: _overrides(),
         child: MaterialApp(
           home: Scaffold(
             body: SiteTable(
@@ -127,6 +145,7 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
+        overrides: _overrides(),
         child: MaterialApp(
           home: Scaffold(
             body: SiteTable(
@@ -158,7 +177,8 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());
 
-    final fakeManager = FakeCliProcessManager();
+    final runtime = FakeRuntime();
+    addTearDown(runtime.dispose);
     final site = SiteModel(
       id: 15,
       domain: 'cli-test.local',
@@ -170,7 +190,7 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [cliProcessManagerProvider.overrideWithValue(fakeManager)],
+        overrides: [siteRuntimeProvider.overrideWithValue(runtime)],
         child: MaterialApp(
           home: Scaffold(
             body: SiteTable(
@@ -194,26 +214,27 @@ void main() {
     await tester.tap(find.byIcon(LucideIcons.play));
     await tester.pumpAndSettle();
 
-    expect(fakeManager.startCalls, 1);
+    expect(runtime.startCalls, 1);
     expect(find.byIcon(LucideIcons.square), findsOneWidget);
     expect(find.byIcon(LucideIcons.play), findsNothing);
 
     // Tap Restart button while running -> calls restartSite
     await tester.tap(find.byIcon(LucideIcons.rotateCw));
     await tester.pumpAndSettle();
-    expect(fakeManager.restartCalls, 1);
+    expect(runtime.restartCalls, 1);
 
     // Tap Stop button (square) -> stops site
     await tester.tap(find.byIcon(LucideIcons.square));
     await tester.pumpAndSettle();
 
-    expect(fakeManager.stopCalls, 1);
+    expect(runtime.stopCalls, 1);
     expect(find.byIcon(LucideIcons.play), findsOneWidget);
     expect(find.byIcon(LucideIcons.square), findsNothing);
   });
 
   group('responsive actions', () {
     Widget host(SiteModel site) => ProviderScope(
+      overrides: _overrides(),
       child: MaterialApp(
         home: Scaffold(
           body: SizedBox(

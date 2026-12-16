@@ -1,9 +1,6 @@
 import 'dart:io';
 import 'dart:async';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart'
-    show ProviderListenableSelect;
-import 'package:riverpod_annotation/riverpod_annotation.dart';
 // window_manager 0.6 re-exports nativeapi's windowing API; the tray and window
 // types here all come from nativeapi, so this file names its source directly
 // instead of going through the re-export.
@@ -13,37 +10,134 @@ import 'package:nativeapi/nativeapi.dart';
 import 'package:nativeapi_flutter/nativeapi_flutter.dart' show ImageAsset;
 import 'package:package_info_plus/package_info_plus.dart';
 
-import '../../features/apps/domain/app_model.dart';
-import '../../features/apps/data/apps_provider.dart';
-import '../../features/apps/data/app_service_manager.dart';
-import '../../features/settings/data/settings_provider.dart';
-
 import 'package:dev_stack/core/services/log_service.dart';
 
-import '../../features/sites/data/cli_process_manager.dart';
-import '../../features/supervisor/data/supervisor_manager.dart';
-import '../../features/cron/data/cron_scheduler_service.dart';
 import 'launch_at_login_service.dart';
 import 'linux_desktop_service.dart';
 import 'window_api.dart';
 
-part 'window_service.g.dart';
+/// One managed service as the tray menu lists it.
+///
+/// This is a window-owned value: the adapter supplies it from the app state,
+/// so this file never imports Apps, Sites, Supervisor or Cron.
+final class WindowServiceEntry {
+  const WindowServiceEntry({
+    required this.appId,
+    required this.name,
+    required this.isInstalled,
+    required this.isService,
+  });
 
-@Riverpod(keepAlive: true)
-class WindowService extends _$WindowService {
+  final String appId;
+  final String name;
+  final bool isInstalled;
+  final bool isService;
+}
+
+/// Everything the window adapter needs from the rest of the app.
+///
+/// Concrete function fields on purpose: this is a window-owned seam, so the
+/// adapter never imports a provider, controller or feature type. Composition
+/// fills these in from the live providers; the service-list read and the
+/// running check stay separate because a menu update uses the list it was told
+/// about while the debounced build re-reads which services are running *now*.
+final class WindowCommands {
+  const WindowCommands({
+    required this.services,
+    required this.listenServices,
+    required this.isRunning,
+    required this.restartService,
+    required this.stopService,
+    required this.stopAllServices,
+    required this.minimizesToTray,
+    required this.autoStartWithWindows,
+    required this.listenAutoStart,
+    required this.shutdown,
+  });
+
+  /// The latest service list the app published, or null before the first load.
+  final List<WindowServiceEntry>? Function() services;
+
+  /// Follows later service-list updates and returns a cancel callback.
+  final void Function() Function(
+    void Function(List<WindowServiceEntry> services) listener,
+  )
+  listenServices;
+
+  /// Whether [appId] is running right now.
+  final bool Function(String appId) isRunning;
+
+  final Future<void> Function(String appId) restartService;
+
+  final Future<void> Function(String appId) stopService;
+
+  final Future<void> Function() stopAllServices;
+
+  /// The stored tray preference: true means a window close hides the window.
+  final Future<bool> Function() minimizesToTray;
+
+  /// The latest auto-start preference, read without waiting.
+  final bool? Function() autoStartWithWindows;
+
+  /// Follows auto-start preference changes, passing the previous value so the
+  /// first read of a session is not mistaken for a user decision.
+  final void Function() Function(
+    void Function(bool? previous, bool? enabled) listener,
+  )
+  listenAutoStart;
+
+  /// Graceful teardown followed by synchronous final cleanup.
+  final Future<void> Function() shutdown;
+}
+
+/// The subset of [services] the tray menu lists as running right now.
+///
+/// [services] is the source list for the update being built. [isRunning] is
+/// read when this runs, not when the list was published: the debounced menu
+/// must reflect the runtime at build time, exactly as the inline tray code
+/// did, while still listing only the apps that update told it about.
+List<WindowServiceEntry> runningServiceEntries(
+  List<WindowServiceEntry> services,
+  bool Function(String appId) isRunning,
+) => [
+  for (final service in services)
+    if (service.isInstalled && service.isService && isRunning(service.appId))
+      service,
+];
+
+/// Owns the native window and tray for the application.
+///
+/// The class takes [WindowCommands] rather than reading providers, so the
+/// window/tray adapter is testable and the composition root is the only place
+/// that knows which feature implementation answers each command.
+class WindowService {
+  WindowService({required this.commands, Future<String?> Function()? appName})
+    : _appName = appName ?? _defaultAppName;
+
+  final WindowCommands commands;
+  final Future<String?> Function() _appName;
+
   Timer? _updateTimer;
   TrayIcon? _trayIcon;
   Image? _trayIconImage;
   ListenerId? _trayListenerId;
   _TrayMenu? _trayMenu;
   ListenerId? _windowListenerId;
+  void Function()? _cancelServices;
+  void Function()? _cancelAutoStart;
+  bool _disposed = false;
 
   /// True while a quit this app started is closing the window, so the close
   /// listener lets the request through instead of hiding to the tray.
   bool _isQuitting = false;
 
-  @override
-  Future<void> build() async {
+  static Future<String?> _defaultAppName() async {
+    final info = await PackageInfo.fromPlatform();
+    return info.appName.isNotEmpty ? info.appName : 'Ponta DevStack';
+  }
+
+  /// Installs the window, tray and preference listeners.
+  void initialize() {
     // Close requests reach only the window's own listeners. Registering there
     // is how 0.6 replaces `setPreventClose(true)` + `onWindowClose`: the request
     // is deferred until this callback finishes, so a cancelled request keeps the
@@ -52,59 +146,65 @@ class WindowService extends _$WindowService {
     // The Windows runner provides its window even when it starts hidden.
     // Elsewhere, wait for nativeapi to discover the window if needed.
     whenCurrentWindow((window) {
+      // nativeapi can discover the window after this service was disposed; a
+      // late callback must not attach a listener to a window nobody owns.
+      if (_disposed) return;
       _windowListenerId = window.addListener(_onWindowEvent);
-    });
-
-    ref.onDispose(() {
-      _updateTimer?.cancel();
-
-      final windowListenerId = _windowListenerId;
-      if (windowListenerId != null) {
-        currentWindow()?.removeListener(windowListenerId);
-      }
-      _windowListenerId = null;
-
-      final listenerId = _trayListenerId;
-      if (listenerId != null) {
-        _trayIcon?.removeListener(listenerId);
-      }
-      _trayListenerId = null;
-
-      _trayMenu?.dispose();
-      _trayMenu = null;
-
-      _trayIcon?.dispose();
-      _trayIcon = null;
-      _trayIconImage?.dispose();
-      _trayIconImage = null;
     });
 
     _initSystemTray();
 
-    // Lắng nghe thay đổi của apps để cập nhật Menu Tray
-    ref.listen(appsProvider, (previous, next) {
-      if (next.hasValue) {
-        _updateTrayMenu(next.value!);
-      }
+    // Keep the tray menu current with the service list the app publishes.
+    _cancelServices = commands.listenServices((services) {
+      if (_disposed) return;
+      _updateTrayMenu(services);
     });
 
     if (Platform.isWindows || Platform.isLinux) {
-      ref.listen(
-        settingsProvider.select((state) => state.value?.autoStartWithWindows),
-        (previous, enabled) {
-          if (shouldSyncLaunchAtLogin(previous, enabled)) {
-            unawaited(_syncAutoStart());
-          }
-        },
-        fireImmediately: true,
-      );
+      _cancelAutoStart = commands.listenAutoStart((previous, enabled) {
+        if (shouldSyncLaunchAtLogin(previous, enabled)) {
+          unawaited(_syncAutoStart());
+        }
+      });
     }
 
     // Khởi tạo menu lần đầu
-    final initialApps = ref.read(appsProvider).value;
+    final initialApps = commands.services();
     if (initialApps != null) {
       _updateTrayMenu(initialApps);
     }
+  }
+
+  /// Releases every native wrapper and listener this service created.
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _updateTimer?.cancel();
+
+    _cancelServices?.call();
+    _cancelServices = null;
+    _cancelAutoStart?.call();
+    _cancelAutoStart = null;
+
+    final windowListenerId = _windowListenerId;
+    if (windowListenerId != null) {
+      currentWindow()?.removeListener(windowListenerId);
+    }
+    _windowListenerId = null;
+
+    final listenerId = _trayListenerId;
+    if (listenerId != null) {
+      _trayIcon?.removeListener(listenerId);
+    }
+    _trayListenerId = null;
+
+    _trayMenu?.dispose();
+    _trayMenu = null;
+
+    _trayIcon?.dispose();
+    _trayIcon = null;
+    _trayIconImage?.dispose();
+    _trayIconImage = null;
   }
 
   // --- Tray ---
@@ -175,7 +275,7 @@ class WindowService extends _$WindowService {
     }
   }
 
-  void _updateTrayMenu(List<AppModel> apps) {
+  void _updateTrayMenu(List<WindowServiceEntry> apps) {
     _updateTimer?.cancel();
     _updateTimer = Timer(const Duration(milliseconds: 500), () {
       final icon = _trayIcon;
@@ -187,12 +287,9 @@ class WindowService extends _$WindowService {
       // escaping exception is an unhandled async error, so catch it the same way
       // _initSystemTray and _syncAutoStart do.
       try {
-        final manager = ref.read(appServiceManagerProvider);
-        final runningApps = apps
-            .where(
-              (a) => a.isInstalled && a.isService && manager.isRunning(a.appId),
-            )
-            .toList();
+        // The list is the source for this update; the running check is read
+        // now, from the live runtime, exactly as the inline tray code did.
+        final runningApps = runningServiceEntries(apps, commands.isRunning);
 
         final menu = _TrayMenu();
         menu.addAction('Show App', _showWindow);
@@ -209,7 +306,7 @@ class WindowService extends _$WindowService {
         menu.addSeparator();
         menu.addAction(
           'Stop All Services',
-          () => ref.read(appsProvider.notifier).stopAllServices(),
+          () => unawaited(commands.stopAllServices()),
           enabled: runningApps.isNotEmpty,
         );
         menu.addSeparator();
@@ -264,32 +361,32 @@ class WindowService extends _$WindowService {
     window.close();
   }
 
-  Future<void> _stopService(AppModel app) =>
-      ref.read(appsProvider.notifier).stopService(app);
+  Future<void> _stopService(WindowServiceEntry app) =>
+      commands.stopService(app.appId);
 
-  Future<void> _restartService(AppModel app) =>
-      ref.read(appsProvider.notifier).restartService(app);
+  Future<void> _restartService(WindowServiceEntry app) =>
+      commands.restartService(app.appId);
 
   // --- Auto start ---
 
   Future<void> _syncAutoStart() async {
     try {
-      final packageInfo = await PackageInfo.fromPlatform();
-      if (!ref.mounted) return;
+      final appName = await _appName();
+      if (_disposed) return;
 
       // Read the latest preference after the asynchronous package lookup.
-      final enabled = ref.read(settingsProvider).value?.autoStartWithWindows;
+      final enabled = commands.autoStartWithWindows();
       if (enabled == null) return;
-      final appName = packageInfo.appName.isNotEmpty
-          ? packageInfo.appName
-          : 'Ponta DevStack';
+      final resolvedName = (appName == null || appName.isEmpty)
+          ? 'Ponta DevStack'
+          : appName;
       final appPath = Platform.isLinux
           ? (Platform.environment['APPIMAGE'] ?? Platform.resolvedExecutable)
           : Platform.resolvedExecutable;
 
       syncLaunchAtLogin(
         enabled: enabled,
-        appName: appName,
+        appName: resolvedName,
         executablePath: appPath,
       );
     } catch (e) {
@@ -321,10 +418,10 @@ class WindowService extends _$WindowService {
     // A close this app started itself (`_closeWindow`) is already the decision.
     if (_isQuitting) return;
 
-    final settings = await ref.read(settingsProvider.future);
+    final minimizeToTray = await commands.minimizesToTray();
     if (_isQuitting) return;
 
-    if (settings.minimizeToTray) {
+    if (minimizeToTray) {
       request.cancel();
       currentWindow()?.hide();
       return;
@@ -342,19 +439,7 @@ class WindowService extends _$WindowService {
 
   /// Tears down everything the app started, in the order that guarantees no
   /// child outlives the process.
-  Future<void> _stopEverything() async {
-    // Dừng tất cả dịch vụ nhưng không lưu trạng thái (giữ nguyên auto-start)
-    await ref.read(appsProvider.notifier).stopAllServicesQuietly();
-    // Stop all CLI site processes so spawned dev servers are reaped on quit.
-    await ref.read(cliProcessManagerProvider).stopAll();
-    // Reap supervised programs and stop the in-app cron scheduler.
-    await ref.read(supervisorManagerProvider).stopAll();
-    ref.read(cronSchedulerProvider).stop();
-    // The window is about to be destroyed: the trees are killed synchronously
-    // so a child cannot outlive the app that started it.
-    ref.read(cliProcessManagerProvider).stopAllSync();
-    ref.read(supervisorManagerProvider).shutdown();
-  }
+  Future<void> _stopEverything() => commands.shutdown();
 }
 
 /// Owns every native wrapper created for one context menu.

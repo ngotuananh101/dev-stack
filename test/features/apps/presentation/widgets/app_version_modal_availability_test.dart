@@ -1,11 +1,15 @@
-import 'package:dev_stack/features/apps/data/app_version_provider.dart';
+import 'package:dev_stack/app/providers/apps_bindings.dart';
 import 'package:dev_stack/features/apps/data/apps_provider.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
+import 'package:dev_stack/features/apps/domain/app_version_info.dart';
+import 'package:dev_stack/features/apps/presentation/providers/apps_controller.dart';
 import 'package:dev_stack/features/apps/presentation/widgets/app_version_modal.dart';
 import 'package:dev_stack/shared/widgets/app_button.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../../../helpers/offline_app_ports.dart';
 
 class _Apps extends Apps {
   final AppModel app;
@@ -14,12 +18,15 @@ class _Apps extends Apps {
   Future<List<AppModel>> build() async => [app];
 }
 
-class _Versions extends AppVersions {
+class _Versions extends AppVersionsController {
+  _Versions(super.appId, this.info);
   final AppVersionInfo info;
-  _Versions(this.info);
   @override
-  Future<AppVersionInfo> build(String appId) async => info;
+  Future<AppVersionInfo> build() async => info;
 }
+
+/// Modal fixtures never download the catalog.
+RecordingOfflineCatalogFeed _offlineFeed() => RecordingOfflineCatalogFeed();
 
 void main() {
   for (final missing in [true, false]) {
@@ -33,7 +40,7 @@ void main() {
           name: 'PHP 8.4',
           categories: ['runtime'],
         );
-        var installed = false;
+        String? installedVersion;
         final info = AppVersionInfo(
           name: app.name,
           versions: missing ? [] : ['8.4.27'],
@@ -44,15 +51,16 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              ...appsOverrides(feed: _offlineFeed()),
               appsProvider.overrideWith(() => _Apps(app)),
-              appVersionsProvider.overrideWith2((_) => _Versions(info)),
+              appVersionsProvider.overrideWith2((arg) => _Versions(arg, info)),
             ],
             child: MaterialApp(
               home: Scaffold(
                 body: Center(
                   child: AppVersionModal(
                     app: app,
-                    onInstall: () => installed = true,
+                    onInstall: (version) => installedVersion = version,
                     onClose: () {},
                   ),
                 ),
@@ -75,8 +83,9 @@ void main() {
           await tester.pump();
           expect(tester.widget<AppButton>(installButton).onPressed, isNotNull);
           await tester.tap(installButton);
-          expect(installed, isTrue);
-          expect(app.selectedVersion, '8.4.27');
+          expect(installedVersion, '8.4.27');
+          // Widgets send the intent; they never write it into the shared row.
+          expect(app.selectedVersion, isNull);
         }
       },
     );
@@ -93,7 +102,7 @@ void main() {
         name: 'PHP 8.4',
         categories: ['runtime'],
       );
-      var installed = false;
+      String? installedVersion;
       final info = AppVersionInfo(
         name: app.name,
         versions: ['8.4.27', '8.4.26'],
@@ -102,15 +111,16 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            ...appsOverrides(feed: _offlineFeed()),
             appsProvider.overrideWith(() => _Apps(app)),
-            appVersionsProvider.overrideWith2((_) => _Versions(info)),
+            appVersionsProvider.overrideWith2((arg) => _Versions(arg, info)),
           ],
           child: MaterialApp(
             home: Scaffold(
               body: Center(
                 child: AppVersionModal(
                   app: app,
-                  onInstall: () => installed = true,
+                  onInstall: (version) => installedVersion = version,
                   onClose: () {},
                 ),
               ),
@@ -133,7 +143,7 @@ void main() {
       expect(tester.widget<AppButton>(installButton).onPressed, isNull);
 
       await tester.tap(installButton);
-      expect(installed, isFalse);
+      expect(installedVersion, isNull);
     },
   );
 }

@@ -1,52 +1,28 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_size.dart';
 import '../../../../shared/utils/modal_sizing.dart';
 import '../../../../shared/widgets/app_modal_header.dart';
-import '../../data/cron_scheduler_service.dart';
 import '../../domain/cron_job.dart';
+import '../../domain/cron_run.dart';
+import '../providers/cron_controller.dart';
 
-/// Recent runs for one job, newest first. Reads the scheduler's RAM history and
-/// re-renders whenever the scheduler reports a state change for the job.
-class RunHistoryModal extends StatefulWidget {
-  final CronSchedulerService scheduler;
+/// Recent runs for one job, newest first. Reads the controller's history
+/// projection and re-renders whenever the scheduler reports a change for the
+/// job; closing the dialog cancels only that projection.
+class RunHistoryModal extends ConsumerWidget {
   final CronJob job;
 
-  const RunHistoryModal({
-    super.key,
-    required this.scheduler,
-    required this.job,
-  });
+  const RunHistoryModal({super.key, required this.job});
 
   @override
-  State<RunHistoryModal> createState() => _RunHistoryModalState();
-}
-
-class _RunHistoryModalState extends State<RunHistoryModal> {
-  StreamSubscription<int>? _subscription;
-
-  @override
-  void initState() {
-    super.initState();
-    _subscription = widget.scheduler.statusStream.listen((id) {
-      if (mounted && id == widget.job.id) setState(() {});
-    });
-  }
-
-  @override
-  void dispose() {
-    _subscription?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final dims = modalDimensions(context, ModalSize.lg);
-    final records = widget.scheduler.historyFor(widget.job.id);
+    final records =
+        ref.watch(cronHistoryProvider(job.id)).value ?? const <RunRecord>[];
 
     return Dialog(
       backgroundColor: AppColors.surface,
@@ -62,7 +38,7 @@ class _RunHistoryModalState extends State<RunHistoryModal> {
           children: [
             AppModalHeader(
               icon: LucideIcons.history,
-              title: 'Run History - ${widget.job.name}',
+              title: 'Run History - ${job.name}',
               subtitle:
                   'Latest ${records.length} of 20 retained runs (in-memory)',
               onClose: () => Navigator.of(context).pop(),

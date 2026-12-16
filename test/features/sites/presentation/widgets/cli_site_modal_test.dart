@@ -1,19 +1,20 @@
-import 'package:dev_stack/features/apps/data/apps_provider.dart';
-import 'package:dev_stack/features/apps/domain/app_model.dart';
 import 'package:dev_stack/features/sites/domain/site_model.dart';
+import 'package:dev_stack/features/sites/domain/site_php_option.dart';
+import 'package:dev_stack/features/sites/presentation/providers/sites_dependencies.dart';
 import 'package:dev_stack/features/sites/presentation/widgets/add_site_modal.dart';
 import 'package:dev_stack/features/sites/presentation/widgets/edit_site_modal.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
-/// A no-op replacement for [Apps] that resolves instantly to an empty
-/// app list, so [AddSiteModal] / [EditSiteModal] can build without touching the
-/// real database.
-class _EmptyAppsNotifier extends Apps {
-  @override
-  Future<List<AppModel>> build() => Future.value(<AppModel>[]);
-}
+/// The typed PHP projection the forms read: an empty catalog keeps the modal
+/// building with no selected version. No database or process is involved.
+List<Override> _phpSlots() => [
+  sitePhpOptionsSourceProvider.overrideWithValue(
+    const AsyncValue.data(<SitePhpOption>[]),
+  ),
+];
 
 void main() {
   testWidgets('AddSiteModal shows CLI App type option and presets', (
@@ -21,7 +22,7 @@ void main() {
   ) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [appsProvider.overrideWith(() => _EmptyAppsNotifier())],
+        overrides: [..._phpSlots()],
         child: const MaterialApp(home: Scaffold(body: AddSiteModal())),
       ),
     );
@@ -58,7 +59,7 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [appsProvider.overrideWith(() => _EmptyAppsNotifier())],
+        overrides: [..._phpSlots()],
         child: MaterialApp(
           home: Scaffold(
             body: EditSiteModal(site: site, onClose: () {}),

@@ -1,10 +1,14 @@
-import 'package:dev_stack/features/apps/data/app_version_provider.dart';
+import 'package:dev_stack/app/providers/apps_bindings.dart';
 import 'package:dev_stack/features/apps/data/apps_provider.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
+import 'package:dev_stack/features/apps/domain/app_version_info.dart';
+import 'package:dev_stack/features/apps/presentation/providers/apps_controller.dart';
 import 'package:dev_stack/features/apps/presentation/widgets/app_version_modal.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../../../helpers/offline_app_ports.dart';
 
 class _StaticAppsNotifier extends Apps {
   final List<AppModel> _apps;
@@ -14,9 +18,11 @@ class _StaticAppsNotifier extends Apps {
   Future<List<AppModel>> build() => Future.value(_apps);
 }
 
-class _StaticVersions extends AppVersions {
+class _StaticVersions extends AppVersionsController {
+  _StaticVersions(super.appId);
+
   @override
-  Future<AppVersionInfo> build(String appId) => Future.value(
+  Future<AppVersionInfo> build() => Future.value(
     const AppVersionInfo(
       name: 'Test App',
       versions: ['latest', '1.0.0'],
@@ -24,6 +30,9 @@ class _StaticVersions extends AppVersions {
     ),
   );
 }
+
+/// Modal fixtures never download the catalog.
+RecordingOfflineCatalogFeed _offlineFeed() => RecordingOfflineCatalogFeed();
 
 void main() {
   setUp(() {
@@ -51,17 +60,18 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          ...appsOverrides(feed: _offlineFeed()),
           appsProvider.overrideWith(
             () => _StaticAppsNotifier([installingApp()]),
           ),
-          appVersionsProvider.overrideWith2((_) => _StaticVersions()),
+          appVersionsProvider.overrideWith2((arg) => _StaticVersions(arg)),
         ],
         child: MaterialApp(
           home: Scaffold(
             body: Center(
               child: AppVersionModal(
                 app: installingApp(),
-                onInstall: () {},
+                onInstall: (_) {},
                 onClose: () {},
                 onCancel: () => cancelled = true,
               ),
@@ -95,15 +105,16 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          ...appsOverrides(feed: _offlineFeed()),
           appsProvider.overrideWith(() => _StaticAppsNotifier([installed])),
-          appVersionsProvider.overrideWith2((_) => _StaticVersions()),
+          appVersionsProvider.overrideWith2((arg) => _StaticVersions(arg)),
         ],
         child: MaterialApp(
           home: Scaffold(
             body: Center(
               child: AppVersionModal(
                 app: installed,
-                onInstall: () {},
+                onInstall: (_) {},
                 onClose: () {},
                 onCancel: () {},
               ),

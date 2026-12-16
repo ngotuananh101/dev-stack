@@ -2,56 +2,70 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
+
 import 'package:dio/dio.dart';
 import 'package:crypto/crypto.dart';
 import 'package:archive/archive.dart';
 import 'package:archive/archive_io.dart' show extractFileToDisk;
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter_riverpod/flutter_riverpod.dart' show Provider;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+
 import '../domain/app_model.dart';
+import '../domain/app_installation.dart'
+    show
+        InstallationCancelledException,
+        InstallationLogCallback,
+        InstallationProgressCallback;
 import '../../../core/services/log_service.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/config/caddy_config_builder.dart';
 import '../../../core/config/nginx_config_builder.dart';
 import '../../../core/config/apache_config_builder.dart';
 import '../../../core/config/webserver_bind_policy.dart';
-import '../../../core/services/ssl_service.dart';
+import '../../../core/services/ssl_bindings.dart';
 import '../../../core/services/path_service.dart';
 import '../../../core/services/linux_distro_resolver.dart';
 import 'php_runtime_bundle.dart';
 import 'runtime_bundle.dart';
 import 'runtime_sdk_config.dart';
-import '../../settings/data/settings_provider.dart';
 import 'apps_provider.dart';
 
+/// Re-exported so existing data-layer callers and installer tests keep importing
+/// the cancel/progress types from this module; the plain-Dart contract lives in
+/// `domain/app_installation.dart`.
+export '../domain/app_installation.dart'
+    show
+        InstallationCancelledException,
+        InstallationLogCallback,
+        InstallationProgressCallback;
+
 part 'app_installer_service.g.dart';
+
+/// The LAN-access reader composition binds for the installer.
+///
+/// The installer itself never imports the Settings feature: composition reads
+/// the Settings provider and passes this callback (see `appsOverrides`). The
+/// read stays lazy — only the webserver config sync and the PostgreSQL first
+/// run call it — so binding the installer does not touch the Settings store.
+final appInstallerLanAccessProvider =
+    Provider<Future<bool> Function()>((ref) {
+  throw StateError(
+    'appInstallerLanAccessProvider must be bound by the app composition '
+    '(appsOverrides).',
+  );
+});
 
 @Riverpod(keepAlive: true)
 AppInstallerService appInstallerService(Ref ref) {
   final logger = ref.read(logServiceProvider);
-  return AppInstallerService(logger, ref);
-}
-
-typedef InstallationProgressCallback =
-    void Function(
-      double progress,
-      String status, {
-      int? downloadedBytes,
-      int? totalBytes,
-    });
-typedef InstallationLogCallback = void Function(String message);
-
-/// Thrown when the user cancels an installation in progress. Callers treat it
-/// as a deliberate stop, not a failure, and must not surface an error.
-class InstallationCancelledException implements Exception {
-  final String message;
-
-  InstallationCancelledException([this.message = 'Installation cancelled']);
-
-  @override
-  String toString() => 'InstallationCancelledException: $message';
+  return AppInstallerService(
+    logger,
+    ref,
+    allowLanAccess: ref.watch(appInstallerLanAccessProvider),
+  );
 }
 
 class ChecksumMismatchException implements Exception {
@@ -76,15 +90,31 @@ class AppInstallerService {
   static String get defaultBaseDir => AppConfig.appsDir;
   final Dio _dio;
 
-  AppInstallerService(this._logger, this._ref, {Dio? dio})
-    : _dio =
-          dio ??
-          Dio(
-            BaseOptions(
-              connectTimeout: const Duration(seconds: 30),
-              receiveTimeout: const Duration(minutes: 10),
-            ),
-          );
+  /// Reads whether LAN access is allowed, or null when the caller supplies no
+  /// source (tests that never reach a webserver or PostgreSQL config).
+  ///
+  /// Injected instead of importing the Settings feature: the read is a
+  /// composition concern. The PostgreSQL branch keeps its catch-and-default;
+  /// the webserver branch lets a failure propagate exactly as before.
+  final Future<bool> Function()? _allowLanAccess;
+
+  AppInstallerService(
+    this._logger,
+    this._ref, {
+    Dio? dio,
+    Future<bool> Function()? allowLanAccess,
+  }) : _dio =
+           dio ??
+           Dio(
+             BaseOptions(
+               connectTimeout: const Duration(seconds: 30),
+               receiveTimeout: const Duration(minutes: 10),
+             ),
+           ),
+       // Named parameters cannot be private, so the field cannot be an
+       // initializing formal with the public parameter name.
+       // ignore: prefer_initializing_formals
+       _allowLanAccess = allowLanAccess;
 
   static Future<String> calculateFileChecksum(File file) async {
     final stream = file.openRead();
@@ -675,6 +705,21 @@ class AppInstallerService {
     onProgress?.call(0.9, 'Binary ready');
   }
 
+  /// Reads the LAN-access policy for the PostgreSQL first run.
+  ///
+  /// Unlike the webserver branch, a failed Settings read must not abort an
+  /// otherwise valid install: the cluster is configured local-only and the
+  /// reason is logged.
+  @visibleForTesting
+  Future<bool> resolvePostgresqlLanAccess(void Function(String) logInfo) async {
+    try {
+      return await _allowLanAccess?.call() ?? false;
+    } catch (e) {
+      logInfo('Could not read LAN access setting: $e');
+      return false;
+    }
+  }
+
   Future<void> _configureDatabases(
     AppModel app,
     String version,
@@ -689,13 +734,7 @@ class AppInstallerService {
 
     if (app.appId.contains('postgresql')) {
       onProgress?.call(0.96, 'Initializing PostgreSQL...');
-      bool allowLan = false;
-      try {
-        final settings = await _ref.read(settingsProvider.future);
-        allowLan = settings.allowLanAccess;
-      } catch (e) {
-        logInfo('Could not read LAN access setting: $e');
-      }
+      final allowLan = await resolvePostgresqlLanAccess(logInfo);
       await configureIsolatedPostgresql(
         app,
         version,
@@ -1699,16 +1738,17 @@ class AppInstallerService {
 
     final webRoot = AppConfig.webserverRoot.replaceAll('\\', '/');
 
-    final isSslInstalled = _ref.read(sslServiceProvider).value ?? false;
-    final sslNotifier = _ref.read(sslServiceProvider.notifier);
-    final settings = await _ref.read(settingsProvider.future);
-    final allowLanAccess = settings.allowLanAccess;
+    final ssl = _ref.read(sslServiceProvider);
+    final isSslInstalled = ssl.isInstalled;
+    // Unlike the PostgreSQL branch, a failed read here propagates: a webserver
+    // configured from a guessed LAN policy is worse than a failed install.
+    final allowLanAccess = await _allowLanAccess?.call() ?? false;
     final bindAddress = WebserverBindPolicy.address(
       allowLanAccess: allowLanAccess,
     );
 
     if (isSslInstalled) {
-      await sslNotifier.generateSiteCert('localhost');
+      await ssl.generateSiteCert('localhost');
     }
 
     if (app.appId.contains('nginx')) {
@@ -1738,8 +1778,8 @@ class AppInstallerService {
       final confFile = File(p.join(installPath, 'conf', 'nginx.conf'));
       logInfo('Generating fresh Nginx configuration...');
 
-      final certPath = sslNotifier.getSiteCertPath('localhost');
-      final keyPath = sslNotifier.getSiteKeyPath('localhost');
+      final certPath = ssl.getSiteCertPath('localhost');
+      final keyPath = ssl.getSiteKeyPath('localhost');
 
       final phpPort = _resolveDefaultPhpPort();
 
@@ -1768,8 +1808,8 @@ class AppInstallerService {
       }
     } else if (app.appId.toLowerCase().contains('caddy')) {
       final caddyFile = File(p.join(installPath, 'Caddyfile'));
-      final certPath = sslNotifier.getSiteCertPath('localhost');
-      final keyPath = sslNotifier.getSiteKeyPath('localhost');
+      final certPath = ssl.getSiteCertPath('localhost');
+      final keyPath = ssl.getSiteKeyPath('localhost');
       final config = CaddyConfigBuilder.mainConfig(
         webRoot: webRoot,
         bindAddress: bindAddress,
@@ -1802,11 +1842,9 @@ class AppInstallerService {
           RuntimeBundleManifest.load(installPath)?.runtime == 'apache';
       if (isBundle) {
         final certPath = isSslInstalled
-            ? sslNotifier.getSiteCertPath('localhost')
+            ? ssl.getSiteCertPath('localhost')
             : null;
-        final keyPath = isSslInstalled
-            ? sslNotifier.getSiteKeyPath('localhost')
-            : null;
+        final keyPath = isSslInstalled ? ssl.getSiteKeyPath('localhost') : null;
         await configureApacheBundle(
           app,
           installPath,
@@ -1836,10 +1874,10 @@ class AppInstallerService {
           final content = await confFile.readAsString();
 
           final certPath = isSslInstalled
-              ? sslNotifier.getSiteCertPath('localhost')
+              ? ssl.getSiteCertPath('localhost')
               : null;
           final keyPath = isSslInstalled
-              ? sslNotifier.getSiteKeyPath('localhost')
+              ? ssl.getSiteKeyPath('localhost')
               : null;
 
           final updatedContent = ApacheConfigBuilder.buildMainConfig(
@@ -2941,12 +2979,10 @@ security:
   Future<void> _writeComposerWrappers(Function(String) logInfo) async {
     final batContent =
         '@echo off\r\nphp "%~dp0composer.phar" %*\r\nexit /b %ERRORLEVEL%\r\n';
-    await File(
-      p.join(PathService.binDir, 'composer.bat'),
-    ).writeAsString(batContent);
-    await File(
-      p.join(PathService.binDir, 'composer.cmd'),
-    ).writeAsString(batContent);
+    await File(p.join(PathService.binDir, 'composer.bat'))
+        .writeAsString(batContent);
+    await File(p.join(PathService.binDir, 'composer.cmd'))
+        .writeAsString(batContent);
     await File(p.join(PathService.binDir, 'composer')).writeAsString(
       '#!/usr/bin/env sh\n'
       r'script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)'

@@ -1,8 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../../core/services/pyenv_build_deps.dart';
-import '../../../../core/services/ssl_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_size.dart';
 import '../../../../shared/widgets/app_icon_button.dart';
@@ -10,7 +8,8 @@ import '../../../../shared/widgets/app_modal_header.dart';
 import '../../../../shared/utils/app_dialogs.dart';
 import '../../../../shared/utils/modal_sizing.dart';
 import '../../domain/app_model.dart';
-import '../../data/pyenv_provider.dart';
+import '../../domain/pyenv.dart';
+import '../providers/apps_controller.dart';
 
 class PyenvManageModal extends ConsumerStatefulWidget {
   final AppModel app;
@@ -37,8 +36,8 @@ class _PyenvManageModalState extends ConsumerState<PyenvManageModal> {
     setState(() => _isLoadingVersions = true);
     try {
       final versions = await ref
-          .read(pyenvProvider.notifier)
-          .getInstallableVersions();
+          .read(appCatalogControllerProvider)
+          .getInstallablePyenvVersions();
       if (mounted) {
         setState(() {
           _installableVersions = versions;
@@ -52,7 +51,7 @@ class _PyenvManageModalState extends ConsumerState<PyenvManageModal> {
 
   @override
   Widget build(BuildContext context) {
-    final stateAsync = ref.watch(pyenvProvider);
+    final stateAsync = ref.watch(appPyenvStateProvider);
     final dims = modalDimensions(context, ModalSize.lg);
 
     return Container(
@@ -112,7 +111,7 @@ class _PyenvManageModalState extends ConsumerState<PyenvManageModal> {
     );
   }
 
-  Widget _buildInstalledSection(AsyncValue<PyenvState> stateAsync) {
+  Widget _buildInstalledSection(AsyncValue<AppPyenvState> stateAsync) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -309,34 +308,38 @@ class _PyenvManageModalState extends ConsumerState<PyenvManageModal> {
   Future<void> _install(String version) async {
     setState(() => _installingVersion = version);
     try {
-      final depsOk = await PyenvBuildDeps().ensureBeforeInstall(
-        askPermission: (prompt) => AppDialogs.showPermissionRequest(
-          context,
-          title: prompt.title,
-          message: prompt.message,
-          command: prompt.command,
-        ),
-        onProgress: (progress) {
-          if (!mounted) return;
-          switch (progress.status) {
-            case InstallStatus.succeeded:
-              AppDialogs.showToast(context, progress.message);
-            case InstallStatus.failed:
-              AppDialogs.showError(
-                context,
-                title: 'Could not install build libraries',
-                message: progress.message,
-              );
-            case InstallStatus.starting:
-              break;
-          }
-        },
-      );
-      if (!depsOk) return;
-      await ref.read(pyenvProvider.notifier).installVersion(version);
-      if (mounted) {
-        AppDialogs.showToast(context, 'Python $version installed successfully');
-      }
+      final outcome = await ref
+          .read(appCatalogControllerProvider)
+          .installPyenvVersion(
+            version,
+            canAsk: () => mounted,
+            askPermission: (prompt) => AppDialogs.showPermissionRequest(
+              context,
+              title: prompt.title,
+              message: prompt.message,
+              command: prompt.command,
+            ),
+            onProgress: (progress) {
+              if (!mounted) return;
+              switch (progress.status) {
+                case AppPyenvInstallStatus.succeeded:
+                  AppDialogs.showToast(context, progress.message);
+                case AppPyenvInstallStatus.failed:
+                  AppDialogs.showError(
+                    context,
+                    title: 'Could not install build libraries',
+                    message: progress.message,
+                  );
+                case AppPyenvInstallStatus.starting:
+                  break;
+              }
+            },
+          );
+      // `null`: the dialog was disposed before it could ask, or `false`: the
+      // user declined the optional build libraries. Neither installs Python and
+      // neither is an error. Only a completed install toasts.
+      if (outcome != true || !mounted) return;
+      AppDialogs.showToast(context, 'Python $version installed successfully');
     } catch (e) {
       if (mounted) {
         AppDialogs.showError(
@@ -352,7 +355,9 @@ class _PyenvManageModalState extends ConsumerState<PyenvManageModal> {
 
   Future<void> _uninstall(String version) async {
     try {
-      await ref.read(pyenvProvider.notifier).uninstallVersion(version);
+      await ref.read(appCatalogControllerProvider).uninstallPyenvVersion(
+        version,
+      );
     } catch (e) {
       if (mounted) {
         AppDialogs.showError(context, title: 'Uninstall failed', message: '$e');
@@ -362,7 +367,9 @@ class _PyenvManageModalState extends ConsumerState<PyenvManageModal> {
 
   Future<void> _setGlobal(String version) async {
     try {
-      await ref.read(pyenvProvider.notifier).globalVersion(version);
+      await ref.read(appCatalogControllerProvider).setGlobalPyenvVersion(
+        version,
+      );
       if (mounted) {
         AppDialogs.showToast(context, 'Set Python $version as global');
       }

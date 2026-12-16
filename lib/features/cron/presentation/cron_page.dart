@@ -6,9 +6,8 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_size.dart';
 import '../../../shared/utils/app_dialogs.dart';
 import '../../../shared/widgets/app_button.dart';
-import '../data/cron_provider.dart';
-import '../data/cron_scheduler_service.dart';
 import '../domain/cron_job.dart';
+import 'providers/cron_controller.dart';
 import 'widgets/cron_form_modal.dart';
 import 'widgets/cron_table.dart';
 import 'widgets/run_history_modal.dart';
@@ -19,8 +18,7 @@ class CronPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final jobsAsync = ref.watch(cronJobsProvider);
-    final runningIds = ref.watch(cronRunStateProvider);
-    final scheduler = ref.watch(cronSchedulerProvider);
+    final runningIds = ref.watch(cronRunningIdsProvider).value ?? const {};
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -38,7 +36,7 @@ class CronPage extends ConsumerWidget {
                   runningIds: runningIds,
                   onRunNow: (job) async {
                     try {
-                      await scheduler.runNow(job);
+                      await ref.read(cronControllerProvider).runNow(job);
                     } catch (e) {
                       if (context.mounted) {
                         AppDialogs.showError(
@@ -62,7 +60,7 @@ class CronPage extends ConsumerWidget {
                       }
                     }
                   },
-                  onViewHistory: (job) => _viewHistory(context, scheduler, job),
+                  onViewHistory: (job) => _viewHistory(context, job),
                   onEdit: (job) => _edit(context, job),
                   onDelete: (job) => _delete(context, ref, job),
                 ),
@@ -119,8 +117,7 @@ class CronPage extends ConsumerWidget {
   }
 
   Future<void> _toggleEnabled(WidgetRef ref, CronJob job) async {
-    job.enabled = !job.enabled;
-    await ref.read(cronRepositoryProvider).save(job);
+    await ref.read(cronControllerProvider).setEnabled(job, !job.enabled);
   }
 
   void _create(BuildContext context) {
@@ -139,15 +136,11 @@ class CronPage extends ConsumerWidget {
     );
   }
 
-  void _viewHistory(
-    BuildContext context,
-    CronSchedulerService scheduler,
-    CronJob job,
-  ) {
+  void _viewHistory(BuildContext context, CronJob job) {
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.5),
-      builder: (_) => RunHistoryModal(scheduler: scheduler, job: job),
+      builder: (_) => RunHistoryModal(job: job),
     );
   }
 
@@ -159,7 +152,7 @@ class CronPage extends ConsumerWidget {
           'Delete "${job.name}"? Its configuration will be removed. '
           'This cannot be undone.',
       confirmBtnText: 'DELETE',
-      onConfirm: () => ref.read(cronRepositoryProvider).delete(job.id),
+      onConfirm: () => ref.read(cronControllerProvider).delete(job.id),
     );
   }
 }

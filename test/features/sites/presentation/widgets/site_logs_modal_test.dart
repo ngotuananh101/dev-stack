@@ -1,15 +1,17 @@
 import 'dart:async';
 
-import 'package:dev_stack/features/sites/data/cli_process_manager.dart';
 import 'package:dev_stack/features/sites/domain/site_model.dart';
+import 'package:dev_stack/features/sites/domain/site_runtime.dart';
+import 'package:dev_stack/features/sites/presentation/providers/sites_controller.dart';
 import 'package:dev_stack/features/sites/presentation/widgets/site_logs_modal.dart';
 import 'package:dev_stack/shared/widgets/terminal_log_view.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
-class _FakeCliProcessManager extends CliProcessManager {
-  _FakeCliProcessManager({
+class _FakeRuntime implements SiteRuntime {
+  _FakeRuntime({
     List<String>? initialBuffer,
     StreamController<String>? controller,
   }) : initialBuffer = initialBuffer ?? const [],
@@ -18,6 +20,7 @@ class _FakeCliProcessManager extends CliProcessManager {
   final List<String> initialBuffer;
   final StreamController<String> controller;
   int? clearedSiteId;
+  String? openedLogDomain;
 
   @override
   List<String> getLogBuffer(int siteId) => List<String>.from(initialBuffer);
@@ -29,6 +32,29 @@ class _FakeCliProcessManager extends CliProcessManager {
   void clearLogs(int siteId) {
     clearedSiteId = siteId;
   }
+
+  @override
+  Future<void> openLogFile(String domain) async {
+    openedLogDomain = domain;
+  }
+
+  @override
+  Stream<int> get statusStream => const Stream.empty();
+
+  @override
+  bool isSiteRunning(int siteId) => false;
+
+  @override
+  Future<bool> startSite(SiteModel site) async => true;
+
+  @override
+  Future<bool> stopSite(int siteId) async => true;
+
+  @override
+  Future<bool> restartSite(SiteModel site) async => true;
+
+  @override
+  Future<void> openTerminal(SiteModel site) async {}
 }
 
 SiteModel _buildSite() => SiteModel(
@@ -40,9 +66,9 @@ SiteModel _buildSite() => SiteModel(
   port: 3000,
 );
 
-Widget _buildApp(_FakeCliProcessManager manager, SiteModel site) {
+Widget _buildApp(_FakeRuntime runtime, SiteModel site) {
   return ProviderScope(
-    overrides: [cliProcessManagerProvider.overrideWithValue(manager)],
+    overrides: [siteRuntimeProvider.overrideWithValue(runtime)],
     child: MaterialApp(
       home: Scaffold(body: SiteLogsModal(site: site)),
     ),
@@ -53,26 +79,26 @@ void main() {
   testWidgets('SiteLogsModal displays site domain and action buttons', (
     tester,
   ) async {
-    final manager = _FakeCliProcessManager();
+    final runtime = _FakeRuntime();
     final site = _buildSite();
 
-    await tester.pumpWidget(_buildApp(manager, site));
+    await tester.pumpWidget(_buildApp(runtime, site));
 
     expect(find.text('Logs: my-cli-app.test'), findsOneWidget);
     expect(find.byIcon(Icons.clear_all), findsOneWidget);
     expect(find.byIcon(Icons.copy), findsOneWidget);
 
-    await manager.controller.close();
+    await runtime.controller.close();
   });
 
   testWidgets('SiteLogsModal keeps a bounded tail of latest 1000 lines on burst', (
     tester,
   ) async {
     final controller = StreamController<String>.broadcast(sync: true);
-    final manager = _FakeCliProcessManager(controller: controller);
+    final runtime = _FakeRuntime(controller: controller);
     final site = _buildSite();
 
-    await tester.pumpWidget(_buildApp(manager, site));
+    await tester.pumpWidget(_buildApp(runtime, site));
 
     for (var i = 0; i < 1200; i++) {
       controller.add('line $i');
@@ -94,10 +120,10 @@ void main() {
     tester,
   ) async {
     final initial = List<String>.generate(1200, (i) => 'init $i');
-    final manager = _FakeCliProcessManager(initialBuffer: initial);
+    final runtime = _FakeRuntime(initialBuffer: initial);
     final site = _buildSite();
 
-    await tester.pumpWidget(_buildApp(manager, site));
+    await tester.pumpWidget(_buildApp(runtime, site));
 
     final terminal = tester.widget<TerminalLogView>(
       find.byType(TerminalLogView),
@@ -106,14 +132,14 @@ void main() {
     expect(terminal.lines.first, 'init 200');
     expect(terminal.lines.last, 'init 1199');
 
-    await manager.controller.close();
+    await runtime.controller.close();
   });
 
-  testWidgets('SiteLogsModal clears logs and manager buffer', (tester) async {
-    final manager = _FakeCliProcessManager(initialBuffer: ['a', 'b', 'c']);
+  testWidgets('SiteLogsModal clears logs and runtime buffer', (tester) async {
+    final runtime = _FakeRuntime(initialBuffer: ['a', 'b', 'c']);
     final site = _buildSite();
 
-    await tester.pumpWidget(_buildApp(manager, site));
+    await tester.pumpWidget(_buildApp(runtime, site));
 
     expect(
       tester.widget<TerminalLogView>(find.byType(TerminalLogView)).lines,
@@ -123,13 +149,29 @@ void main() {
     await tester.tap(find.byIcon(Icons.clear_all));
     await tester.pump();
 
-    expect(manager.clearedSiteId, 1);
+    expect(runtime.clearedSiteId, 1);
     expect(
       tester.widget<TerminalLogView>(find.byType(TerminalLogView)).lines,
       isEmpty,
     );
     expect(find.text('No logs available yet.'), findsOneWidget);
 
-    await manager.controller.close();
+    await runtime.controller.close();
+  });
+
+  testWidgets('SiteLogsModal opens the log file through the runtime', (
+    tester,
+  ) async {
+    final runtime = _FakeRuntime();
+    final site = _buildSite();
+
+    await tester.pumpWidget(_buildApp(runtime, site));
+
+    await tester.tap(find.byIcon(LucideIcons.fileText));
+    await tester.pump();
+
+    expect(runtime.openedLogDomain, 'my-cli-app.test');
+
+    await runtime.controller.close();
   });
 }

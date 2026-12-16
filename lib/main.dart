@@ -22,6 +22,16 @@ import 'shared/providers/navigation_provider.dart';
 import 'shared/providers/sidebar_provider.dart';
 import 'shared/layouts/sidebar.dart';
 import 'shared/layouts/app_header.dart';
+import 'app/application/desktop_lifecycle.dart';
+import 'app/providers/apps_bindings.dart';
+import 'app/providers/cron_bindings.dart';
+import 'app/providers/databases_bindings.dart';
+import 'app/providers/desktop_bindings.dart';
+import 'app/providers/hosts_bindings.dart';
+import 'app/providers/logs_bindings.dart';
+import 'app/providers/sites_bindings.dart';
+import 'app/providers/supervisor_bindings.dart';
+import 'app/providers/tunnels_bindings.dart';
 import 'features/apps/presentation/apps_page.dart';
 import 'features/apps/data/apps_provider.dart';
 import 'features/logs/presentation/logs_page.dart';
@@ -29,23 +39,15 @@ import 'features/databases/presentation/databases_page.dart';
 import 'features/hosts/presentation/hosts_page.dart';
 import 'features/settings/presentation/settings_page.dart';
 import 'features/sites/presentation/sites_page.dart';
-import 'features/sites/data/cli_process_manager.dart';
-import 'features/sites/data/cli_site_autostart.dart';
 import 'features/tunnels/presentation/tunnels_page.dart';
-import 'features/tunnels/data/tunnels_provider.dart';
 import 'features/supervisor/presentation/supervisor_page.dart';
-import 'features/supervisor/data/supervisor_manager.dart';
 import 'features/cron/presentation/cron_page.dart';
-import 'features/cron/data/cron_scheduler_service.dart';
-import 'features/tunnels/data/sqlite_tunnels_store.dart';
-import 'features/sites/data/sqlite_sites_store.dart';
-import 'core/services/window_service.dart';
+import 'features/cron/presentation/providers/cron_dependencies.dart';
+import 'features/supervisor/presentation/providers/supervisor_dependencies.dart';
 import 'shared/utils/app_dialogs.dart';
-import 'core/services/ssl_service.dart';
+import 'core/services/ssl_bindings.dart';
+import 'core/services/ssl_preference.dart' show InstallStatus;
 import 'core/services/linux_desktop_service.dart';
-import 'features/apps/data/app_installer_service.dart';
-
-import 'package:dev_stack/core/services/log_service.dart';
 
 void main(List<String> arguments) async {
   // This explicit verification mode bypasses plugins, desktop integration,
@@ -114,6 +116,7 @@ void main(List<String> arguments) async {
       bootstrap: DatabaseBootstrap(
         supportDirectory: getApplicationSupportDirectory,
         defaultBaseDir: AppConfig.defaultBaseDir,
+        initializeProfile: initializeDesktopProfile,
       ),
       ready: (_) => MyApp(appVersion: appVersion),
     ),
@@ -180,6 +183,15 @@ class _DatabaseStartupState extends State<DatabaseStartup> {
         return ProviderScope(
           overrides: [
             appDatabaseProvider.overrideWithValue(snapshot.requireData),
+            ...appsOverrides(),
+            ...databasesOverrides(),
+            ...cronOverrides(),
+            ...supervisorOverrides(),
+            ...settingsOverrides(),
+            ...hostsOverrides(),
+            ...sitesOverrides(),
+            ...tunnelsOverrides(),
+            ...logsOverrides(),
           ],
           child: Builder(builder: widget.ready),
         );
@@ -288,66 +300,60 @@ class _MainScreenState extends ConsumerState<MainScreen> {
   @override
   void initState() {
     super.initState();
-    // Initialize SSL Root CA if not already installed
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
+    // Everything the desktop starts lives in the app composition; this widget
+    // only renders the prompt and progress the SSL install asks for.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      // Startup never installs anything privileged on its own: the service
-      // asks through this callback, and a \"no\" is remembered so the question
-      // does not come back on every launch.
-      //
-      // Deliberately not awaited: this can wait on a dialog, and the tunnels,
-      // supervisor and scheduler below must start regardless of how long the
-      // user takes to answer.
+      final bindings = ref.read(desktopBindingsProvider);
       unawaited(
-        ref
-            .read(sslServiceProvider.notifier)
-            .initializeRootCA(
-              askPermission: (prompt) => AppDialogs.showPermissionRequest(
-                context,
-                title: prompt.title,
-                message: prompt.message,
-                command: prompt.command,
-              ),
-              onProgress: (progress) {
-                // The install outlives any dialog the user may have closed, so
-                // a late result must not reach a context that is already gone.
-                if (!mounted) return;
-                switch (progress.status) {
-                  case InstallStatus.starting:
-                    AppDialogs.showInfoToast(context, progress.message);
-                  case InstallStatus.succeeded:
-                    AppDialogs.showToast(context, progress.message);
-                  case InstallStatus.failed:
-                    AppDialogs.showError(
-                      context,
-                      title: 'SSL setup failed',
-                      message: progress.message,
-                    );
-                }
-              },
-            ),
+        DesktopStartup(
+          initiateSsl: _initiateSsl,
+          startTunnels: bindings.startAutoStartTunnels,
+          startCliSites: bindings.startAutoStartCliSites,
+          startSupervisor: bindings.startAutoStartSupervisor,
+          startCron: bindings.startCron,
+          isActive: () => mounted,
+        ).run(),
       );
-
-      final db = ref.read(appDatabaseProvider);
-      for (final tunnel in SqliteTunnelsStore(db).listAutoStart()) {
-        ref.read(tunnelSessionsProvider.notifier).start(tunnel);
-      }
-
-      // Start auto-start CLI sites from the boot path. Their vhost reverse
-      // proxies to `127.0.0.1:<port>` as soon as the webserver starts, so
-      // leaving this to the (autoDispose) Sites provider meant 502s until the
-      // Sites tab was opened — a Vite dev server showed it most clearly.
-      await startAutoStartCliSites(
-        store: SqliteSitesStore(db),
-        manager: ref.read(cliProcessManagerProvider),
-        logger: ref.read(logServiceProvider),
-      );
-
-      if (!mounted) return;
-      await ref.read(supervisorManagerProvider).startAutoStart();
-      if (!mounted) return;
-      ref.read(cronSchedulerProvider).start();
     });
+  }
+
+  /// Starts the SSL root CA workflow without waiting for it.
+  ///
+  /// Startup never installs anything privileged on its own: the service asks
+  /// through this callback, and a "no" is remembered so the question does not
+  /// come back on every launch. Deliberately not awaited: this can wait on a
+  /// dialog, and the tunnel, CLI, supervisor and scheduler stages must start
+  /// regardless of how long the user takes to answer.
+  void _initiateSsl() {
+    final ssl = ref.read(sslServiceProvider);
+    unawaited(
+      ssl.initializeRootCA(
+        askPermission: (prompt) => AppDialogs.showPermissionRequest(
+          context,
+          title: prompt.title,
+          message: prompt.message,
+          command: prompt.command,
+        ),
+        onProgress: (progress) {
+          // The install outlives any dialog the user may have closed, so a
+          // late result must not reach a context that is already gone.
+          if (!mounted) return;
+          switch (progress.status) {
+            case InstallStatus.starting:
+              AppDialogs.showInfoToast(context, progress.message);
+            case InstallStatus.succeeded:
+              AppDialogs.showToast(context, progress.message);
+            case InstallStatus.failed:
+              AppDialogs.showError(
+                context,
+                title: 'SSL setup failed',
+                message: progress.message,
+              );
+          }
+        },
+      ),
+    );
   }
 
   @override
@@ -362,20 +368,9 @@ class _MainScreenState extends ConsumerState<MainScreen> {
     // Eagerly initialize apps provider for background services auto-start
     ref.watch(appsProvider.future);
 
-    // Listen to SSL changes to reconfigure web servers
-    ref.listen(sslServiceProvider, (previous, next) async {
-      final nextValue = next.asData?.value;
-      final prevValue = previous?.asData?.value;
-
-      if (nextValue != null && prevValue != null && nextValue != prevValue) {
-        final apps = await ref.read(appsProvider.future);
-        final installer = ref.read(appInstallerServiceProvider);
-        await installer.reconfigureWebservers(
-          apps,
-          (msg) => AppLogger.info('SSL Sync: $msg'),
-        );
-      }
-    });
+    // The SSL-to-webserver effect lives in app composition; watching it here
+    // keeps it mounted for the session, exactly where the old listener was.
+    ref.watch(sslTransitionEffectProvider);
 
     final currentTab = ref.watch(navigationProvider);
 

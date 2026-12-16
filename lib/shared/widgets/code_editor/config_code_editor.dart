@@ -42,6 +42,30 @@ class _EditorShortcutsActivators extends CodeShortcutsActivatorsBuilder {
   }
 }
 
+/// One successful custom load: the text and the actual byte size it came from.
+///
+/// The byte size is supplied by the source rather than derived from [text], so
+/// a system-encoded file keeps its real size for the large-file banner.
+class CodeEditorLoadResult {
+  const CodeEditorLoadResult({required this.text, required this.byteSize});
+
+  final String text;
+  final int byteSize;
+}
+
+/// A custom load that failed with a message the editor should display.
+///
+/// Throwing this from [ConfigCodeEditor.onLoad] shows [message] in the editor
+/// body; any other error keeps the existing "Failed to load file" message.
+class CodeEditorLoadException implements Exception {
+  const CodeEditorLoadException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// A reusable in-app code editor for config files, built on [re_editor].
 ///
 /// Replaces the old "Open in Notepad++" flow. Reads the file on init, lets the
@@ -54,6 +78,7 @@ class ConfigCodeEditor extends StatefulWidget {
     super.key,
     required this.filePath,
     this.onSave,
+    this.onLoad,
     this.content,
     this.onReload,
     this.readOnly = false,
@@ -79,6 +104,15 @@ class ConfigCodeEditor extends StatefulWidget {
   /// Persists [content] to the file. Returns true on success. The caller owns
   /// the write semantics (e.g. hosts-file elevation, domain re-validation).
   final Future<bool> Function(String content)? onSave;
+
+  /// Optional custom load source, parallel to [onSave].
+  ///
+  /// When provided, the initial load and Reload both read through it instead
+  /// of the disk. The callback receives no [BuildContext]. Throw a
+  /// [CodeEditorLoadException] for an actionable failure the editor should
+  /// show; any other error keeps the generic "Failed to load file" message.
+  /// A failed custom load never falls back to reading [filePath] from disk.
+  final Future<CodeEditorLoadResult> Function()? onLoad;
 
   /// When true, the editor is read-only (no Save button).
   final bool readOnly;
@@ -106,10 +140,13 @@ class ConfigCodeEditor extends StatefulWidget {
   final String Function(List<int> bytes)? decodeFallback;
 
   @override
-  State<ConfigCodeEditor> createState() => _ConfigCodeEditorState();
+  State<ConfigCodeEditor> createState() => ConfigCodeEditorState();
 }
 
-class _ConfigCodeEditorState extends State<ConfigCodeEditor> {
+/// The editor state, public so its owning page can drive the same Reload the
+/// toolbar uses (for example from a page-level shortcut) without invalidating
+/// a provider the editor no longer depends on.
+class ConfigCodeEditorState extends State<ConfigCodeEditor> {
   late final CodeLineEditingController _controller;
   late final CodeFindController _findController;
   late final FocusNode _focusNode;
@@ -152,14 +189,18 @@ class _ConfigCodeEditorState extends State<ConfigCodeEditor> {
   @override
   void didUpdateWidget(ConfigCodeEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.content != null && widget.content != oldWidget.content) {
-      if (_controller.text != widget.content!) {
-        _controller.text = widget.content!;
-        _fileBytes = _byteLength(widget.content!);
-        _dirty = false;
+    final pathChanged = widget.filePath != oldWidget.filePath;
+    if (widget.content != null) {
+      if (pathChanged || widget.content != oldWidget.content) {
+        // Invalidate a pending file read even when the new source is inline.
+        _loadFile();
       }
-    } else if (widget.filePath != oldWidget.filePath &&
-        widget.content == null) {
+    } else if (pathChanged ||
+        oldWidget.content != null ||
+        widget.onLoad != oldWidget.onLoad) {
+      // The new save callback already targets the next document. Never expose
+      // the previous buffer under that path while its replacement is loading.
+      if (pathChanged || oldWidget.content != null) _isLoading = true;
       _loadFile();
     }
   }
@@ -202,7 +243,18 @@ class _ConfigCodeEditorState extends State<ConfigCodeEditor> {
       _controller.text = widget.content!;
       _fileBytes = _byteLength(widget.content!);
       _dirty = false;
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _loadError = null;
+        });
+      }
+      return;
+    }
+
+    final onLoad = widget.onLoad;
+    if (onLoad != null) {
+      await _loadFromSource(onLoad, generation);
       return;
     }
 
@@ -228,13 +280,53 @@ class _ConfigCodeEditorState extends State<ConfigCodeEditor> {
       if (!mounted || generation != _loadGeneration) return;
       _controller.text = text;
       _dirty = false;
-      setState(() => _isLoading = false);
+      setState(() {
+        _isLoading = false;
+        _loadError = null;
+      });
     } catch (e) {
       AppLogger.error('ConfigCodeEditor load failed: $e');
       if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _isLoading = false;
         _loadError = 'Failed to load file: $e';
+      });
+    }
+  }
+
+  /// Loads through the injected [onLoad] source.
+  ///
+  /// A failed custom load never falls back to the disk: the source owns the
+  /// read. A [CodeEditorLoadException] surfaces its message; any other error
+  /// keeps the existing "Failed to load file" text so callers' log/display
+  /// strings are preserved.
+  Future<void> _loadFromSource(
+    Future<CodeEditorLoadResult> Function() onLoad,
+    int generation,
+  ) async {
+    try {
+      final result = await onLoad();
+      if (!mounted || generation != _loadGeneration) return;
+      _fileBytes = result.byteSize;
+      _controller.text = result.text;
+      _dirty = false;
+      setState(() {
+        _isLoading = false;
+        // A successful active load clears the previous failure so a retry
+        // through Reload/Ctrl+E can recover. The generation guard above keeps
+        // a newer load/save from being overwritten by this one.
+        _loadError = null;
+      });
+    } catch (e) {
+      if (e is! CodeEditorLoadException) {
+        AppLogger.error('ConfigCodeEditor load failed: $e');
+      }
+      if (!mounted || generation != _loadGeneration) return;
+      setState(() {
+        _isLoading = false;
+        _loadError = e is CodeEditorLoadException
+            ? e.message
+            : 'Failed to load file: $e';
       });
     }
   }
@@ -269,6 +361,13 @@ class _ConfigCodeEditorState extends State<ConfigCodeEditor> {
       _loadFile();
     }
   }
+
+  /// Runs the same reload the toolbar's Reload button performs.
+  ///
+  /// A page can call this through a [GlobalKey<ConfigCodeEditorState>] so a
+  /// page-level shortcut reloads through the editor's one source instead of
+  /// invalidating an unobserved provider.
+  void reload() => _handleReload();
 
   Future<void> _save() async {
     if (widget.readOnly || _isSaving || widget.onSave == null) return;
@@ -537,10 +636,28 @@ class _ConfigCodeEditorState extends State<ConfigCodeEditor> {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Text(
-            _loadError!,
-            style: const TextStyle(color: AppColors.error),
-            textAlign: TextAlign.center,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _loadError!,
+                style: const TextStyle(color: AppColors.error),
+                textAlign: TextAlign.center,
+              ),
+              // Without a recovery affordance the page-level Reload/Ctrl+E
+              // shortcuts are the only way out of the error frame. The button
+              // performs the same reload as the toolbar, so even a standalone
+              // editor can retry a failed injected load.
+              if (widget.showToolbar) ...[
+                const SizedBox(height: 16),
+                AppButton(
+                  label: 'Reload',
+                  onPressed: _handleReload,
+                  icon: const Icon(Icons.refresh, size: 14),
+                  style: AppButtonStyle.outline,
+                ),
+              ],
+            ],
           ),
         ),
       );

@@ -1,11 +1,13 @@
-import 'dart:io';
-
+import 'package:dev_stack/app/providers/logs_bindings.dart';
+import 'package:dev_stack/features/logs/presentation/providers/logs_controller.dart';
 import 'package:dev_stack/features/apps/data/apps_provider.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
 import 'package:dev_stack/features/logs/presentation/logs_page.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../support/logs_fakes.dart';
 
 class _StaticAppsNotifier extends Apps {
   @override
@@ -32,7 +34,7 @@ void main() {
       ProviderScope(
         overrides: [
           appsProvider.overrideWith(_StaticAppsNotifier.new),
-          logFilesProvider.overrideWith((ref) async => <File>[]),
+          ...logsOverrides(files: FakeLogFiles()),
         ],
         child: const MaterialApp(home: Scaffold(body: LogsPage())),
       ),
@@ -45,7 +47,7 @@ void main() {
     expect(tester.takeException(), isNull);
 
     final dropdownWidth = tester
-        .getSize(find.byType(DropdownButton<String>))
+        .getSize(find.byType(DropdownButton<LogSelection>))
         .width;
     expect(dropdownWidth, greaterThan(0));
     expect(find.text('REFRESH'), findsOneWidget);

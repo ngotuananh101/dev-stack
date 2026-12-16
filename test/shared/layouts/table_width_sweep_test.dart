@@ -5,6 +5,7 @@ import 'package:dev_stack/features/cron/presentation/widgets/cron_table.dart';
 import 'package:dev_stack/features/databases/domain/database_record.dart';
 import 'package:dev_stack/features/databases/presentation/widgets/database_table.dart';
 import 'package:dev_stack/features/sites/domain/site_model.dart';
+import '../../helpers/site_runtime_fixture.dart';
 import 'package:dev_stack/features/sites/presentation/widgets/site_table.dart';
 import 'package:dev_stack/features/supervisor/domain/supervisor_program.dart';
 import 'package:dev_stack/features/supervisor/presentation/widgets/supervisor_table.dart';
@@ -66,7 +67,7 @@ void main() {
   final tables = <String, Widget Function()>{
     'apps': () => CompactAppsTable(
       apps: [app],
-      onToggleInstall: (_) async {},
+      onToggleInstall: (_, _) async {},
       onTogglePath: (_) async {},
       onStartService: (_) async {},
       onStopService: (_) async {},
@@ -139,6 +140,7 @@ void main() {
         await tester.binding.setSurfaceSize(Size(width.toDouble(), 700));
         await tester.pumpWidget(
           ProviderScope(
+            overrides: siteRuntimeOverrides(),
             child: MaterialApp(
               home: Scaffold(
                 body: Padding(

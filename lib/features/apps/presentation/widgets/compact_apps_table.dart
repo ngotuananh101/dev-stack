@@ -6,7 +6,7 @@ import '../../../../shared/widgets/app_icon_button.dart';
 import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/row_action_menu.dart';
 import '../../../../core/theme/app_text_size.dart';
-import '../../domain/app_brand_resolver.dart';
+import '../app_brand_resolver.dart';
 import '../../domain/app_model.dart';
 import 'app_version_modal.dart';
 import 'service_logs_modal.dart';
@@ -15,7 +15,12 @@ import 'pyenv_manage_modal.dart';
 
 class CompactAppsTable extends StatelessWidget {
   final List<AppModel> apps;
-  final Future<void> Function(AppModel) onToggleInstall;
+
+  /// Install/update intent: the app plus the version picked in the modal.
+  ///
+  /// A null version is the legacy no-selection intent (used by the uninstall
+  /// confirmation); the row is never mutated with the pick.
+  final Future<void> Function(AppModel, String?) onToggleInstall;
   final Future<void> Function(AppModel) onTogglePath;
   final Future<void> Function(AppModel) onStartService;
   final Future<void> Function(AppModel) onStopService;
@@ -510,14 +515,9 @@ class CompactAppsTable extends StatelessWidget {
       if (app.isInstalled) ...[
         if (app.hasUpdateAvailable)
           RowAction.icon('Update to new patch', () {
-            // Find the latest compatible version
-            final parts = app.installedVersion!.split('.');
-            final baseVersion = '${parts[0]}.${parts[1]}';
-            final latestPatch = app.versions
-                .where((v) => v.startsWith('$baseVersion.'))
-                .reduce((a, b) => app.isVersionNewer(b, a) ? b : a);
-
-            app.selectedVersion = latestPatch;
+            // Legacy compatible-patch entry: it only offers the compatible
+            // versions; the picker still opens with no version selected and
+            // nothing starts until the user presses Install.
             _showVersionModal(context, app, isUpdate: true);
           }, icon: Icons.refresh_rounded, style: AppButtonStyle.warning),
         if (app.isService)
@@ -546,7 +546,7 @@ class CompactAppsTable extends StatelessWidget {
             title: 'Uninstall App',
             text:
                 'Are you sure you want to uninstall ${app.name}?\nThis will delete all files.',
-            onConfirm: () => onToggleInstall(app),
+            onConfirm: () => onToggleInstall(app, null),
           );
         }, icon: Icons.delete_outline_rounded, style: AppButtonStyle.danger),
       ] else if (app.status == 'installing')
@@ -585,8 +585,8 @@ class CompactAppsTable extends StatelessWidget {
           child: AppVersionModal(
             app: app,
             isUpdate: isUpdate,
-            onInstall: () {
-              onToggleInstall(app);
+            onInstall: (version) {
+              onToggleInstall(app, version);
             },
             onCancel: () {
               onCancelInstall(app);

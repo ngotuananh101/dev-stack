@@ -12,6 +12,14 @@ import 'package:dev_stack/features/tunnels/data/sqlite_tunnels_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
+/// Production profile application, mirroring composition: read the persisted
+/// settings and apply the base directory and insecure-SSL override.
+void _applyStoredProfile(AppDatabase db) {
+  final settings = SqliteSettingsStore(db).read();
+  AppConfig.initialize(baseDir: settings.baseDir);
+  AppHttpOverrides.install(allowInsecureSsl: settings.allowInsecureSsl);
+}
+
 void main() {
   late Directory support;
   late String previousBaseDir;
@@ -50,6 +58,7 @@ void main() {
       DatabaseBootstrap createSession() => DatabaseBootstrap(
         supportDirectory: () async => support,
         defaultBaseDir: defaultDir,
+        initializeProfile: _applyStoredProfile,
       );
       final first = createSession();
       addTearDown(first.close);
@@ -90,6 +99,7 @@ void main() {
           calls++;
           return support;
         },
+        initializeProfile: _applyStoredProfile,
       );
       addTearDown(session.close);
       final failed = session.open();
@@ -104,4 +114,62 @@ void main() {
       expect(calls, 2);
     },
   );
+
+  test(
+    'a profile-initialization failure closes the connection and retries',
+    () async {
+      var attempts = 0;
+      var failProfile = true;
+      AppDatabase? firstConnection;
+
+      // The failing session must close the connection SQLite already opened,
+      // so a retry opens a fresh one instead of leaking the failed handle.
+      final failing = DatabaseBootstrap(
+        supportDirectory: () async => support,
+        defaultBaseDir: p.join(support.path, 'base'),
+        initializeProfile: (db) {
+          attempts++;
+          firstConnection ??= db;
+          if (failProfile) throw StateError('profile initialization failed');
+          _applyStoredProfile(db);
+        },
+      );
+      addTearDown(failing.close);
+      await expectLater(failing.open(), throwsA(isA<StateError>()));
+      expect(attempts, 1);
+      expect(
+        () => firstConnection!.connection.select('SELECT 1'),
+        throwsA(anything),
+      );
+
+      // A second complete success is required before any consumer mounts.
+      failProfile = false;
+      final db = await failing.open();
+      expect(attempts, 2);
+      expect(AppConfig.baseDir, p.join(support.path, 'base'));
+      expect(
+        db.select('SELECT count(*) AS n FROM app_settings').single['n'],
+        1,
+      );
+    },
+  );
+
+  test('a closed session refuses to open', () async {
+    final session = DatabaseBootstrap(
+      supportDirectory: () async => support,
+      defaultBaseDir: p.join(support.path, 'base'),
+      initializeProfile: _applyStoredProfile,
+    );
+    session.close();
+    await expectLater(
+      session.open(),
+      throwsA(
+        isA<StateError>().having(
+          (error) => error.message,
+          'message',
+          'Database session is closed',
+        ),
+      ),
+    );
+  });
 }

@@ -6,6 +6,7 @@ import 'package:dev_stack/core/config/app_config.dart';
 import 'package:dev_stack/core/services/log_service.dart';
 import 'package:dev_stack/features/apps/data/app_installer_service.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
+import 'package:dev_stack/features/settings/data/settings_provider.dart';
 import 'package:dev_stack/features/settings/domain/app_settings.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -98,7 +99,14 @@ void main() {
           postgresqlBundleArchive(name),
           url,
         );
-      final service = AppInstallerService(LogService(), testRef(), dio: dio);
+      final service = AppInstallerService(
+        LogService(),
+        testRef(),
+        dio: dio,
+        // The LAN reader is injected by composition in production; here it
+        // scripts the same Settings value without touching the Settings store.
+        allowLanAccess: () async => false,
+      );
 
       final app = AppModel(
         appId: 'postgresql',
@@ -145,10 +153,12 @@ void main() {
       final container = createTestRefContainer(
         settings: AppSettings()..allowLanAccess = true,
       );
+      final settings = await container.read(settingsProvider.future);
       final service = AppInstallerService(
         LogService(),
         testRef(container),
         dio: dio,
+        allowLanAccess: () async => settings.allowLanAccess,
       );
 
       final app = AppModel(

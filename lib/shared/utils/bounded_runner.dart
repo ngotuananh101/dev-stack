@@ -1,4 +1,4 @@
-import '../../features/sites/domain/batch_models.dart';
+import 'batch_models.dart';
 
 /// Runs [task] over [items] with at most [concurrency] tasks in flight at once,
 /// using a worker-pool (as one task finishes the next is admitted). Results are

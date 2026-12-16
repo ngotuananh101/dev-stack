@@ -1,11 +1,13 @@
 import 'dart:io';
 
+import 'package:dev_stack/app/providers/apps_bindings.dart';
 import 'package:dev_stack/core/services/log_service.dart';
 import 'package:dev_stack/features/apps/data/app_launcher.dart';
 import 'package:dev_stack/features/apps/data/app_service_manager.dart';
 import 'package:dev_stack/features/apps/data/apps_provider.dart';
 import 'package:dev_stack/features/apps/data/apps_repository.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
+import 'package:dev_stack/features/apps/presentation/providers/apps_controller.dart';
 import 'package:dev_stack/shared/providers/error_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -45,6 +47,18 @@ class _Services extends AppServiceManager {
   void syncAppState(AppModel app) {}
 }
 
+/// Keeps the acceptance rules in one place: the real controller over the real
+/// composition adapter, with only the repository and service manager faked.
+ProviderContainer _container(_CatalogRepository repository) =>
+    ProviderContainer.test(
+      retry: (retryCount, error) => null,
+      overrides: [
+        ...appsOverrides(catalogUrl: _catalogUrl, logInfo: (_) {}),
+        appsRepositoryProvider.overrideWith((ref) async => repository),
+        appServiceManagerProvider.overrideWithValue(_Services()),
+      ],
+    );
+
 void main() {
   late _CatalogRepository repository;
   late ProviderContainer container;
@@ -53,13 +67,8 @@ void main() {
     repository = _CatalogRepository([
       AppModel(appId: 'nginx', name: 'Nginx', categories: const ['webserver']),
     ]);
-    container = ProviderContainer.test(
-      retry: (retryCount, error) => null,
-      overrides: [
-        appsRepositoryProvider.overrideWith((ref) async => repository),
-        appServiceManagerProvider.overrideWithValue(_Services()),
-      ],
-    );
+    container = _container(repository);
+    addTearDown(container.dispose);
   });
 
   test(
@@ -70,7 +79,7 @@ void main() {
       repository.downloadError = failure;
 
       await expectLater(
-        container.read(appsProvider.notifier).updateCatalog(_catalogUrl),
+        container.read(appCatalogControllerProvider).updateCatalog(),
         throwsA(same(failure)),
       );
 
@@ -87,7 +96,7 @@ void main() {
     repository.loadError = failure;
 
     await expectLater(
-      container.read(appsProvider.notifier).updateCatalog(_catalogUrl),
+      container.read(appCatalogControllerProvider).updateCatalog(),
       throwsA(same(failure)),
     );
 
@@ -101,7 +110,7 @@ void main() {
       AppModel(appId: 'redis', name: 'Redis', categories: const ['database']),
     ];
 
-    await container.read(appsProvider.notifier).updateCatalog(_catalogUrl);
+    await container.read(appCatalogControllerProvider).updateCatalog();
 
     final state = container.read(appsProvider);
     expect(state, isA<AsyncData<List<AppModel>>>());
@@ -123,7 +132,7 @@ void main() {
       repository.downloadError = failure;
 
       await expectLater(
-        container.read(appsProvider.notifier).updateCatalog(_catalogUrl),
+        container.read(appCatalogControllerProvider).updateCatalog(),
         throwsA(same(failure)),
       );
 
@@ -150,6 +159,7 @@ void main() {
       final attempts = <String>[];
       final openContainer = ProviderContainer.test(
         overrides: [
+          ...appsOverrides(catalogUrl: _catalogUrl, logInfo: (_) {}),
           appsRepositoryProvider.overrideWith((ref) async => repository),
           appServiceManagerProvider.overrideWithValue(_Services()),
           appLauncherProvider.overrideWithValue(
@@ -163,8 +173,11 @@ void main() {
           ),
         ],
       );
+      addTearDown(openContainer.dispose);
       final installed = (await openContainer.read(appsProvider.future)).single;
-      await openContainer.read(appsProvider.notifier).openApp(installed);
+      await openContainer
+          .read(appCatalogControllerProvider)
+          .openApp(installed);
 
       expect(attempts, [executable.absolute.path]);
       expect(
@@ -188,8 +201,23 @@ void main() {
       AppModel(appId: 'redis', name: 'Redis', categories: const ['database']),
     ];
 
-    await container.read(appsProvider.notifier).updateCatalog(_catalogUrl);
+    await container.read(appCatalogControllerProvider).updateCatalog();
 
     expect(container.read(appsProvider).requireValue.single.name, 'Redis');
+  });
+
+  test('the silent startup refresh uses the same owner list', () async {
+    final previous = await container.read(appsProvider.future);
+    repository.downloadedApps = [
+      AppModel(appId: 'redis', name: 'Redis', categories: const ['database']),
+    ];
+
+    final controller = container.read(appCatalogControllerProvider);
+    await controller.autoUpdateCatalog();
+    await controller.autoUpdateCatalog();
+
+    // One download per owner, and the fresh list lands on the one owner.
+    expect(container.read(appsProvider).requireValue.single.name, 'Redis');
+    expect(previous.single.name, 'Nginx');
   });
 }

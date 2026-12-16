@@ -1,12 +1,13 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_size.dart';
 import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/app_modal_header.dart';
 import '../../../../shared/utils/modal_sizing.dart';
-import '../../domain/batch_models.dart';
+import '../../../../shared/utils/batch_models.dart';
 
 /// Modal dialog showing live batch progress with a Cancel button. Cancel is
 /// hidden once the batch reaches the finalizing phase.

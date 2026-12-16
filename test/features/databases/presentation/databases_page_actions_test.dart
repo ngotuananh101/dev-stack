@@ -2,16 +2,46 @@ import 'dart:async';
 
 import 'dart:io';
 
+import 'package:dev_stack/app/providers/apps_bindings.dart';
+import 'package:dev_stack/app/providers/databases_bindings.dart';
+import 'package:dev_stack/features/databases/domain/database_runtime.dart';
+import 'package:dev_stack/features/databases/presentation/providers/database_runtime.dart';
+import 'package:dev_stack/core/services/log_service.dart';
+import 'package:dev_stack/core/services/path_service.dart';
 import 'package:dev_stack/core/theme/app_colors.dart';
+import 'package:dev_stack/features/apps/data/app_installer_service.dart';
 import 'package:dev_stack/features/apps/data/app_launcher.dart';
+import 'package:dev_stack/features/apps/data/app_service_manager.dart';
 import 'package:dev_stack/features/apps/data/apps_provider.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
-import 'package:dev_stack/features/databases/data/databases_provider.dart';
+import 'package:dev_stack/features/databases/presentation/providers/databases_controller.dart';
 import 'package:dev_stack/features/databases/domain/database_record.dart';
 import 'package:dev_stack/features/databases/presentation/databases_page.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../../helpers/offline_app_ports.dart';
+
+class _Runtime implements DatabaseRuntime {
+  final calls = <String>[];
+  @override
+  Future<void> openPhpMyAdmin() async => calls.add('open:phpMyAdmin');
+  @override
+  Future<void> startService(AppModel app) async =>
+      calls.add('start:${app.appId}');
+  @override
+  Future<void> stopService(AppModel app) async =>
+      calls.add('stop:${app.appId}');
+  @override
+  Future<void> restartService(AppModel app) async =>
+      calls.add('restart:${app.appId}');
+  @override
+  Future<void> openApp(AppModel app) async => calls.add('open:${app.appId}');
+  @override
+  void clearError() => calls.add('clear');
+}
 
 class _StaticAppsNotifier extends Apps {
   final List<AppModel> _apps;
@@ -19,6 +49,41 @@ class _StaticAppsNotifier extends Apps {
 
   @override
   Future<List<AppModel>> build() => Future.value(_apps);
+}
+
+/// Binds the runtime slots an Apps action resolves.
+///
+/// `DatabasesPage`'s Compass button calls the real `Apps.openApp`, which reads
+/// the composition-bound runtime workflow plus the repository, service,
+/// installer and path adapters. The offline stand-ins keep that call away from
+/// a database, process or host path while leaving the action itself real.
+List<Override> _appsRuntimeOverrides(
+  List<AppModel> apps, {
+  AppLauncher? launcher,
+}) => [
+  ...databasesOverrides(),
+  ...appsOverrides(logInfo: (_) {}),
+  appsRepositoryProvider.overrideWith(
+    (ref) async => StaticAppsRepository(apps),
+  ),
+  appServiceManagerProvider.overrideWithValue(StaticAppServiceManager()),
+  appInstallerServiceProvider.overrideWithValue(const StaticAppInstaller()),
+  pathServiceProvider.overrideWithValue(PathService(LogService())),
+  if (launcher != null) appLauncherProvider.overrideWithValue(launcher),
+];
+
+class _SelectedRecords extends Databases {
+  @override
+  Future<void> fetchByEngine(String engineAppId) async {
+    state = AsyncData([
+      DatabaseRecord()
+        ..name = 'row_$engineAppId'
+        ..engineAppId = engineAppId
+        ..username = 'user'
+        ..password = ''
+        ..createdAt = DateTime.utc(2026),
+    ]);
+  }
 }
 
 class _StaticDatabasesNotifier extends Databases {
@@ -72,8 +137,7 @@ Future<void> _pumpPage(
             overrides: [
               appsProvider.overrideWith(() => _StaticAppsNotifier(apps)),
               databasesProvider.overrideWith(_StaticDatabasesNotifier.new),
-              if (launcher != null)
-                appLauncherProvider.overrideWithValue(launcher),
+              ..._appsRuntimeOverrides(apps, launcher: launcher),
             ],
           ),
       child: const MaterialApp(home: Scaffold(body: DatabasesPage())),
@@ -84,6 +148,88 @@ Future<void> _pumpPage(
 
 void main() {
   setUp(() => TestWidgetsFlutterBinding.ensureInitialized());
+
+  testWidgets(
+    'removing the selected engine loads records for its replacement',
+    (tester) async {
+      final mysql = _engine('mysql', 'MySQL');
+      final postgres = _engine('postgresql', 'Postgres');
+      var engines = [mysql, postgres];
+      final container = ProviderContainer.test(
+        overrides: [
+          databaseAppsProvider.overrideWith((_) => AsyncData(engines)),
+          databaseErrorProvider.overrideWithValue(null),
+          databasesProvider.overrideWith(_SelectedRecords.new),
+        ],
+      );
+      await _pumpPage(
+        tester,
+        engine: mysql,
+        phpMyAdminInstalled: false,
+        container: container,
+      );
+      expect(find.text('row_mysql'), findsOneWidget);
+      engines = [postgres];
+      container.invalidate(databaseAppsProvider);
+      await tester.pumpAndSettle();
+      expect(find.text('row_mysql'), findsNothing);
+      expect(find.text('row_postgresql'), findsOneWidget);
+    },
+  );
+
+  for (final running in [false, true]) {
+    testWidgets(
+      'routes service and helper intents without Apps wiring (running: $running)',
+      (tester) async {
+        final runtime = _Runtime();
+        final mysql = _engine('mysql', 'MySQL')
+          ..categories = ['Database']
+          ..serviceStatus = running ? 'running' : 'stopped';
+        final apps = [
+          _engine('postgresql', 'Postgres')..isInstalled = false,
+          mysql,
+          _phpMyAdmin(),
+          _engine('heidisql', 'HeidiSQL')..categories = ['tool'],
+        ];
+        final container = ProviderContainer.test(
+          overrides: [
+            databaseAppsProvider.overrideWithValue(AsyncData(apps)),
+            databaseRuntimeProvider.overrideWithValue(runtime),
+            databaseErrorProvider.overrideWithValue(null),
+            databasesProvider.overrideWith(_StaticDatabasesNotifier.new),
+          ],
+        );
+        await _pumpPage(
+          tester,
+          engine: mysql,
+          phpMyAdminInstalled: false,
+          container: container,
+        );
+        expect(container.read(installedDatabaseEnginesProvider).requireValue, [
+          mysql,
+        ]);
+        await tester.tap(find.text('phpMyAdmin'));
+        expect(runtime.calls, ['open:phpMyAdmin']);
+        await tester.tap(find.text('HeidiSQL'));
+        await tester.tap(find.byTooltip('Service Control'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(running ? 'Stop Service' : 'Start Service'));
+        await tester.pumpAndSettle();
+        expect(runtime.calls, [
+          'open:phpMyAdmin',
+          'open:heidisql',
+          running ? 'stop:mysql' : 'start:mysql',
+        ]);
+        if (running) {
+          await tester.tap(find.byTooltip('Service Control'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Restart Service'));
+          await tester.pumpAndSettle();
+          expect(runtime.calls.last, 'restart:mysql');
+        }
+      },
+    );
+  }
 
   group('DatabasesPage Compass launch error', () {
     testWidgets('shows launch failure when opening installed Compass', (
@@ -112,7 +258,10 @@ void main() {
             () => _StaticAppsNotifier([_engine('mongodb', 'MongoDB'), compass]),
           ),
           databasesProvider.overrideWith(_StaticDatabasesNotifier.new),
-          appLauncherProvider.overrideWithValue(launcher),
+          ..._appsRuntimeOverrides([
+            _engine('mongodb', 'MongoDB'),
+            compass,
+          ], launcher: launcher),
         ],
       );
       await _pumpPage(
@@ -133,6 +282,7 @@ void main() {
       });
       await tester.pumpAndSettle();
 
+      expect(container.read(databaseErrorProvider), isNull);
       expect(
         find.textContaining('Failed to open MongoDB Compass:'),
         findsOneWidget,
@@ -225,6 +375,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            ...databasesOverrides(),
             appsProvider.overrideWith(
               () => _StaticAppsNotifier([
                 _engine('mysql', 'MySQL'),

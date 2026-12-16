@@ -13,9 +13,9 @@ import '../../../../shared/utils/modal_sizing.dart';
 import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/app_modal_header.dart';
 import '../../../../shared/widgets/app_text_field.dart';
-import '../../data/cron_provider.dart';
 import '../../domain/cron_expression.dart';
 import '../../domain/cron_job.dart';
+import '../providers/cron_controller.dart';
 
 /// Computes the next occurrence for [schedule] strictly after [from].
 ///
@@ -156,9 +156,9 @@ class _CronFormModalState extends ConsumerState<CronFormModal> {
     );
 
     try {
-      await ref.read(cronRepositoryProvider).save(job);
+      final saved = await ref.read(cronControllerProvider).save(job);
       if (mounted) {
-        Navigator.of(context).pop(job);
+        Navigator.of(context).pop(saved);
       }
     } catch (e) {
       if (mounted) {

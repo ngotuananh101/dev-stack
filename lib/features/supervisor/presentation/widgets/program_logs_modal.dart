@@ -4,18 +4,18 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../shared/utils/modal_sizing.dart';
 import '../../../../shared/widgets/terminal_log_view.dart';
-import '../../data/supervisor_manager.dart';
+import '../providers/supervisor_controller.dart';
 import '../../domain/supervisor_program.dart';
 
 /// Live log viewer for one supervised program. Subscribes to the manager's
 /// per-program stream and keeps the buffered history as the initial frame.
 class ProgramLogsModal extends StatefulWidget {
-  final SupervisorManager manager;
+  final SupervisorController controller;
   final SupervisorProgram program;
 
   const ProgramLogsModal({
     super.key,
-    required this.manager,
+    required this.controller,
     required this.program,
   });
 
@@ -40,11 +40,11 @@ class _ProgramLogsModalState extends State<ProgramLogsModal> {
   @override
   void initState() {
     super.initState();
-    _lines.addAll(widget.manager.getLogBuffer(widget.program.id));
+    _lines.addAll(widget.controller.getLogBuffer(widget.program.id));
     if (_lines.length > _maxLines) {
       _lines.removeRange(0, _lines.length - _maxLines);
     }
-    _subscription = widget.manager.getLogStream(widget.program.id).listen((
+    _subscription = widget.controller.getLogStream(widget.program.id).listen((
       line,
     ) {
       if (!mounted) return;
@@ -76,7 +76,7 @@ class _ProgramLogsModalState extends State<ProgramLogsModal> {
           lines: _lines,
           revision: _revision,
           onClear: () => setState(() {
-            widget.manager.clearLogs(widget.program.id);
+            widget.controller.clearLogs(widget.program.id);
             _lines.clear();
             _revision++;
           }),

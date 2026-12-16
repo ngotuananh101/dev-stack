@@ -1,24 +1,22 @@
 import 'dart:async';
 import 'dart:io';
+
 import 'package:dev_stack/shared/utils/app_dialogs.dart';
 import 'package:dev_stack/shared/widgets/code_editor/config_code_editor.dart';
 import 'package:dev_stack/shared/utils/modal_sizing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path/path.dart' as p;
+
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_size.dart';
 import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/app_modal_header.dart';
 import '../../../../core/config/apache_config_builder.dart';
-import '../../../../core/config/app_config.dart';
-import '../../../../core/services/background_process.dart';
-import '../../../../core/services/log_service.dart';
+import '../../domain/app_editor_files.dart';
 import '../../domain/app_model.dart';
-import '../../data/php_settings_provider.dart';
-import '../../data/apps_provider.dart';
-import '../../data/webserver_settings_provider.dart';
+import '../../domain/php_extension.dart';
+import '../providers/apps_controller.dart';
 
 /// Human-facing label for the config tab of a webserver app.
 ///
@@ -61,6 +59,17 @@ class _AppSettingsModalState extends ConsumerState<AppSettingsModal>
   bool _isExtensionsLoaded = false;
   bool _isConfigLoading = false;
   bool _isExtensionsLoading = false;
+
+  /// The typed editor boundary, captured once so a provider invalidation
+  /// cannot swap the source under an open editor.
+  late final AppEditorFiles _editorFiles;
+
+  /// The file this editor instance presents.
+  ///
+  /// Captured once because the path probes disk state (bundle lookup, existing
+  /// `redis.windows.conf`, ...): a save must write the file that was shown, not
+  /// a different one re-resolved after an unrelated rebuild.
+  late final String? _configPath;
 
   // ─── App type getters ─────────────────────────────────────────────────────────
   bool get _isPma => widget.app.appId.toLowerCase() == 'phpmyadmin';
@@ -135,6 +144,8 @@ class _AppSettingsModalState extends ConsumerState<AppSettingsModal>
     super.initState();
     _tabController = TabController(length: _tabCount, vsync: this);
     _tabController.addListener(_handleTabSelection);
+    _editorFiles = ref.read(appEditorFilesProvider);
+    _configPath = _editorFiles.configPath(widget.app);
   }
 
   @override
@@ -178,9 +189,7 @@ class _AppSettingsModalState extends ConsumerState<AppSettingsModal>
     List<PhpExtension> exts = const [];
     String? error;
     try {
-      exts = await ref
-          .read(phpSettingsProvider.notifier)
-          .getExtensions(widget.app);
+      exts = await ref.read(appPhpExtensionsProvider).getExtensions(widget.app);
     } on UnsupportedError catch (e) {
       error = e.message;
     } catch (e) {
@@ -196,94 +205,35 @@ class _AppSettingsModalState extends ConsumerState<AppSettingsModal>
     });
   }
 
-  // ─── Config file path resolution ──────────────────────────────────────────────
-  String? _getConfigFilePath() {
-    final app = widget.app;
-    if (app.location == null) return null;
-    final location = app.location!;
-
-    if (_isPhp) return resolvePhpIniPath(app);
-
-    if (_isDb) {
-      if (_isPma) return p.join(location, 'config.inc.php');
-
-      final isMariaDb =
-          app.groupName == 'mariadb' ||
-          app.appId.toLowerCase().contains('mariadb');
-      if (isMariaDb || app.appId.toLowerCase().contains('mysql')) {
-        final version = app.installedVersion ?? 'unknown';
-        final dataDir = p.join(AppConfig.dataDir, '${app.appId}-$version');
-        return p.join(dataDir, 'my.ini');
-      }
-
-      if (_isPostgresql) {
-        final version = app.installedVersion ?? 'unknown';
-        final dataDir = p.join(AppConfig.dataDir, '${app.appId}-$version');
-        return p.join(dataDir, 'postgresql.conf');
-      }
-
-      return p.join(location, 'my.ini');
-    }
-
-    if (_isWebserver) return webserverConfigFileFor(app)?.path;
-
-    if (_isRedis) {
-      final isolatedPath = p.join(AppConfig.dataDir, 'redis', 'redis.conf');
-      if (File(isolatedPath).existsSync()) return isolatedPath;
-      final winPath = p.join(location, 'redis.windows.conf');
-      if (File(winPath).existsSync()) return winPath;
-      final valkeyPath = p.join(location, 'valkey.conf');
-      if (File(valkeyPath).existsSync()) return valkeyPath;
-      return p.join(location, 'redis.conf');
-    }
-
-    if (_isMongodb) {
-      final binPath = p.join(location, 'bin', 'mongod.cfg');
-      if (File(binPath).existsSync()) return binPath;
-      final rootPath = p.join(location, 'mongod.cfg');
-      if (File(rootPath).existsSync()) return rootPath;
-      return p.join(location, 'mongod.conf');
-    }
-
-    if (_isRustFS) return p.join(AppConfig.dataDir, 'rustfs', 'config.json');
-    if (_isMeilisearch) return p.join(location, 'config.toml');
-    if (_isElasticsearch) {
-      return p.join(location, 'config', 'elasticsearch.yml');
-    }
-
-    return null;
-  }
-
-  // ─── Save config file ────────────────────────────────────────────────────────
-  /// Persists the edited config content directly to the resolved config file.
-  /// These are arbitrary user-authored config files (php.ini, nginx.conf,
-  /// mongod.cfg, ...); there is no domain to validate, so the content is
-  /// written verbatim — mirroring the per-app *_settings_provider.saveConfig
-  /// pattern.
-  Future<bool> _saveConfigFile(String content) async {
-    final path = _getConfigFilePath();
+  // ─── Config tab I/O ──────────────────────────────────────────────────────────
+  /// Loads the file this editor was opened with.
+  ///
+  /// A missing file maps to the editor's own "File does not exist" message so
+  /// the tab keeps the exact copy the disk load used to show. Any other failure
+  /// propagates and the editor renders its generic "Failed to load file" text.
+  Future<CodeEditorLoadResult> _loadConfigContent() async {
+    final path = _configPath;
     if (path == null) {
-      AppLogger.warning(
-        'Cannot save config: path not resolved for ${widget.app.appId}',
-      );
-      return false;
+      throw CodeEditorLoadException('Config file path not found for this app.');
     }
     try {
-      final success = await BackgroundProcess.writeStringElevated(
-        path,
-        content,
-      );
-      if (success) {
-        AppLogger.info('Saved config: $path');
-        return true;
-      } else {
-        AppLogger.error('Failed to save config $path with writeStringElevated');
-        return false;
-      }
-    } catch (e) {
-      AppLogger.error('Failed to save config $path: $e');
-      return false;
+      final file = await _editorFiles.read(path);
+      return CodeEditorLoadResult(text: file.text, byteSize: file.byteSize);
+    } on AppConfigFileMissingException {
+      throw CodeEditorLoadException('File does not exist: $path');
     }
+  }
+
+  /// Persists the edited content to the file presented for editing.
+  ///
+  /// These are arbitrary user-authored config files (php.ini, nginx.conf,
+  /// mongod.cfg, ...); there is no domain to validate, so the content is
+  /// written verbatim by the adapter, which owns the elevated write and its
+  /// logging.
+  Future<bool> _saveConfigContent(String content) async {
+    final path = _configPath;
+    if (path == null) return false;
+    return _editorFiles.write(path, content);
   }
 
   // ─── Toggle extension ─────────────────────────────────────────────────────────
@@ -293,7 +243,7 @@ class _AppSettingsModalState extends ConsumerState<AppSettingsModal>
 
     try {
       final note = await ref
-          .read(phpSettingsProvider.notifier)
+          .read(appPhpExtensionsProvider)
           .toggleExtension(widget.app, ext, value);
       _isExtensionsLoaded = false;
       await _loadExtensions();
@@ -364,7 +314,9 @@ class _AppSettingsModalState extends ConsumerState<AppSettingsModal>
             onPressed: () async {
               // Route through Apps so service status changes
               // notify the apps table/provider, not only AppServiceManager.
-              await ref.read(appsProvider.notifier).restartService(widget.app);
+              await ref
+                  .read(appCatalogControllerProvider)
+                  .restartService(widget.app);
               if (mounted) {
                 setState(() {});
                 AppDialogs.showToast(context, 'Service restarted successfully');
@@ -523,32 +475,14 @@ class _AppSettingsModalState extends ConsumerState<AppSettingsModal>
                 'Bind Address',
                 'bind_address',
                 widget.app.extraInfo['bind_address']?.toString() ?? '127.0.0.1',
-                (val) async {
-                  final newInfo = Map<String, dynamic>.from(
-                    widget.app.extraInfo,
-                  );
-                  newInfo['bind_address'] = val;
-                  widget.app.extraInfo = newInfo;
-                  final repo = await ref.read(appsRepositoryProvider.future);
-                  await repo.save(widget.app);
-                  ref.invalidate(appsProvider);
-                },
+                (val) => _savePhpStartupSetting('bind_address', val),
                 prefixIcon: LucideIcons.network,
               ),
               _buildSettingField(
                 'Port',
                 'port',
                 widget.app.extraInfo['port']?.toString() ?? '',
-                (val) async {
-                  final newInfo = Map<String, dynamic>.from(
-                    widget.app.extraInfo,
-                  );
-                  newInfo['port'] = val;
-                  widget.app.extraInfo = newInfo;
-                  final repo = await ref.read(appsRepositoryProvider.future);
-                  await repo.save(widget.app);
-                  ref.invalidate(appsProvider);
-                },
+                (val) => _savePhpStartupSetting('port', val),
                 prefixIcon: LucideIcons.hash,
               ),
               const Padding(
@@ -567,6 +501,15 @@ class _AppSettingsModalState extends ConsumerState<AppSettingsModal>
       ),
     );
   }
+
+  /// Saves one PHP startup setting through the one keep-alive Apps owner.
+  ///
+  /// The owner writes the row and republishes the list; nothing here reads the
+  /// repository or invalidates a provider directly, and no service is
+  /// restarted (the tab's note still tells the user a restart may be needed).
+  Future<void> _savePhpStartupSetting(String key, String value) => ref
+      .read(appCatalogControllerProvider)
+      .savePhpStartupSetting(widget.app, key, value);
 
   Widget _buildInfoSection(String title, List<Widget> children) {
     return Column(
@@ -636,7 +579,7 @@ class _AppSettingsModalState extends ConsumerState<AppSettingsModal>
 
   // ─── Config tab ───────────────────────────────────────────────────────────────
   Widget _buildConfigTab() {
-    final configPath = _getConfigFilePath();
+    final configPath = _configPath;
 
     return Padding(
       padding: const EdgeInsets.all(24.0),
@@ -647,7 +590,8 @@ class _AppSettingsModalState extends ConsumerState<AppSettingsModal>
             Expanded(
               child: ConfigCodeEditor(
                 filePath: configPath,
-                onSave: _saveConfigFile,
+                onLoad: _loadConfigContent,
+                onSave: _saveConfigContent,
               ),
             )
           else
@@ -689,8 +633,7 @@ class _AppSettingsModalState extends ConsumerState<AppSettingsModal>
                       color: AppColors.textPrimary,
                     ),
                     decoration: InputDecoration(
-                      hintText:
-                          'Search by extension or package (e.g. mbstring, php8.5-curl)...',
+                      hintText: 'Search by extension or package (e.g. mbstring, php8.5-curl)...',
                       hintStyle: const TextStyle(
                         color: AppColors.textPlaceholder,
                         fontSize: AppTextSize.xs,

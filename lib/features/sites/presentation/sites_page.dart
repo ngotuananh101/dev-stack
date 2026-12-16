@@ -3,10 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:dev_stack/core/services/directory_picker.dart';
 
-import 'dart:io';
-
-import 'package:path/path.dart' as p;
-
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_size.dart';
 import '../../../../shared/utils/app_dialogs.dart';
@@ -14,11 +10,8 @@ import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/page_toolbar.dart';
 import 'widgets/site_table.dart';
 import '../domain/site_model.dart';
-import '../domain/batch_models.dart';
-import '../domain/site_domain_utils.dart';
-import '../data/sites_provider.dart';
-import '../../settings/data/settings_provider.dart';
-import '../../apps/data/apps_provider.dart';
+import '../../../../shared/utils/batch_models.dart';
+import 'providers/sites_controller.dart';
 import 'widgets/add_site_modal.dart';
 import 'widgets/edit_site_modal.dart';
 import 'widgets/batch_progress_dialog.dart';
@@ -201,72 +194,56 @@ class _SitesPageState extends ConsumerState<SitesPage> {
     if (_selectedSiteIds.isEmpty) return;
 
     final count = _selectedSiteIds.length;
-    AppDialogs.showConfirm(
+    await AppDialogs.showConfirm(
       context: context,
       title: 'Bulk Delete Sites',
       text:
           'Are you sure you want to delete $count selected sites? This action cannot be undone.',
       confirmBtnText: 'DELETE ALL',
       onConfirm: () async {
-        final sitesNotifier = ref.read(sitesProvider.notifier);
+        // The page may have been disposed while the confirmation was open.
+        if (!mounted) return;
         final idsToDelete = _selectedSiteIds.toList();
-        final progress = ValueNotifier<BatchProgress>(
-          BatchProgress(
-            current: 0,
-            total: idsToDelete.length,
-            currentLabel: '',
-            phase: BatchPhase.processing,
-          ),
+        await _runBatch(
+          title: 'Deleting Sites',
+          total: idsToDelete.length,
+          run: (onProgress, token) =>
+              ref.read(sitesProvider.notifier).deleteSitesBatch(
+                idsToDelete,
+                onProgress: onProgress,
+                cancel: token,
+              ),
+          summary: (result) {
+            var text = 'Deleted ${result.succeeded} sites.';
+            if (result.failed.isNotEmpty) {
+              text += ' Failed: ${result.failed.length}.';
+            }
+            if (result.cancelled) text += ' (Cancelled)';
+            return ('Bulk delete finished. $text', 'Deleted');
+          },
         );
-        final token = CancelToken();
-
-        showDialog(
-          context: context,
-          barrierDismissible: false,
-          builder: (_) => BatchProgressDialog(
-            title: 'Deleting Sites',
-            progress: progress,
-            onCancel: token.cancel,
-          ),
-        );
-
-        final result = await sitesNotifier.deleteSitesBatch(
-          idsToDelete,
-          onProgress: (p) => progress.value = p,
-          cancel: token,
-        );
-
-        progress.dispose();
-        setState(() => _selectedSiteIds.clear());
-
-        if (mounted) {
-          Navigator.of(context).pop(); // close progress dialog
-          var text = 'Deleted ${result.succeeded} sites.';
-          if (result.failed.isNotEmpty) {
-            text += ' Failed: ${result.failed.length}.';
-          }
-          if (result.cancelled) text += ' (Cancelled)';
-          AppDialogs.showToast(context, 'Bulk delete finished. $text');
-        }
       },
     );
   }
 
   Future<void> _handleBatchCreateSites() async {
-    final settingsAsync = ref.read(settingsProvider);
-    final settings = settingsAsync.value;
-    if (settings == null) return;
+    // The template is a snapshot taken before the picker, like the settings
+    // value the flow used to read: a later Settings change cannot rewrite the
+    // confirmation the user already sees.
+    final template = ref.read(siteTemplateViewProvider).value;
+    if (template == null) return;
 
     final path = await pickLocalDirectory();
+    // The page can be disposed while the native picker is open; touching `ref`
+    // afterwards would read a disposed container.
+    if (!mounted) return;
     if (path == null) return;
 
-    final dir = Directory(path);
-    final List<Directory> subdirs = dir
-        .listSync()
-        .whereType<Directory>()
-        .toList();
+    final folders = ref
+        .read(sitesProvider.notifier)
+        .listDirectSubfolders(path);
 
-    if (subdirs.isEmpty) {
+    if (folders.isEmpty) {
       if (mounted) {
         AppDialogs.showError(
           context,
@@ -279,88 +256,113 @@ class _SitesPageState extends ConsumerState<SitesPage> {
     }
 
     if (mounted) {
-      AppDialogs.showConfirm(
+      await AppDialogs.showConfirm(
         context: context,
         title: 'Batch Create Sites',
         text:
-            'Found ${subdirs.length} folders. Do you want to create sites for all of them using template "${settings.siteTemplate}"?',
+            'Found ${folders.length} folders. Do you want to create sites for all of them using template "$template"?',
         confirmBtnText: 'CREATE ALL',
         onConfirm: () async {
-          final sitesNotifier = ref.read(sitesProvider.notifier);
-          final apps = ref.read(appsProvider).value ?? [];
-
-          // Get default PHP version (prioritize isDefault, then installed).
-          final defaultPhpApp = apps.firstWhere(
-            (a) => a.groupName == 'php' && a.isInstalled && a.isDefault,
-            orElse: () => apps.firstWhere(
-              (a) => a.groupName == 'php' && a.isInstalled,
-              orElse: () => apps.firstWhere(
-                (a) => a.groupName == 'php',
-                orElse: () => apps.first,
-              ),
-            ),
+          // The page may have been disposed while the confirmation was open.
+          if (!mounted) return;
+          // Read the notifier at confirmation, not before the picker: an
+          // auto-disposed list can be recreated between the two awaits, and
+          // the confirmation must act on the live instance.
+          await _runBatch(
+            title: 'Creating Sites',
+            total: folders.length,
+            run: (onProgress, token) =>
+                ref.read(sitesProvider.notifier).createSitesFromFolders(
+                  folders: folders,
+                  template: template,
+                  onProgress: onProgress,
+                  cancel: token,
+                ),
+            summary: (result) {
+              var message = 'Created ${result.succeeded} sites.';
+              if (result.skipped > 0) {
+                message += ' Skipped ${result.skipped} existing/invalid.';
+              }
+              if (result.failed.isNotEmpty) {
+                message += ' Failed: ${result.failed.length}.';
+              }
+              if (result.cancelled) message += ' (Cancelled)';
+              return ('Batch creation finished. $message', null);
+            },
           );
-          final String defaultPhp =
-              (defaultPhpApp.isInstalled && defaultPhpApp.groupName == 'php')
-              ? defaultPhpApp.appId
-              : 'static';
-
-          final specs = subdirs.map((subdir) {
-            final folderName = p.basename(subdir.path);
-            return BatchSiteSpec(
-              domain: resolveDomainFromTemplate(
-                settings.siteTemplate,
-                folderName,
-              ),
-              rootDir: subdir.path,
-              siteType: 'php',
-              phpAppId: defaultPhp,
-              useSsl: true,
-            );
-          }).toList();
-
-          final progress = ValueNotifier<BatchProgress>(
-            BatchProgress(
-              current: 0,
-              total: specs.length,
-              currentLabel: '',
-              phase: BatchPhase.processing,
-            ),
-          );
-          final token = CancelToken();
-
-          showDialog(
-            context: context,
-            barrierDismissible: false,
-            builder: (_) => BatchProgressDialog(
-              title: 'Creating Sites',
-              progress: progress,
-              onCancel: token.cancel,
-            ),
-          );
-
-          final result = await sitesNotifier.addSitesBatch(
-            specs,
-            onProgress: (pr) => progress.value = pr,
-            cancel: token,
-          );
-
-          progress.dispose();
-
-          if (mounted) {
-            Navigator.of(context).pop(); // close progress dialog
-            var message = 'Created ${result.succeeded} sites.';
-            if (result.skipped > 0) {
-              message += ' Skipped ${result.skipped} existing/invalid.';
-            }
-            if (result.failed.isNotEmpty) {
-              message += ' Failed: ${result.failed.length}.';
-            }
-            if (result.cancelled) message += ' (Cancelled)';
-            AppDialogs.showToast(context, 'Batch creation finished. $message');
-          }
         },
       );
+    }
+  }
+
+  /// Runs one batch mutation behind its progress dialog.
+  ///
+  /// The progress route is pushed explicitly on the navigator captured at
+  /// start, so cleanup closes exactly that route and can never pop an
+  /// unrelated one the user navigated to while the batch ran. Cleanup runs on
+  /// success, failure and unmount alike; the notifier is disposed only after
+  /// the progress route stopped using it. The result's effect on this page
+  /// (selection, toast) applies only while the page is still mounted.
+  Future<void> _runBatch({
+    required String title,
+    required int total,
+    required Future<BatchResult> Function(
+      void Function(BatchProgress) onProgress,
+      CancelToken token,
+    )
+    run,
+    required (String, String?) Function(BatchResult result) summary,
+  }) async {
+    final navigator = Navigator.of(context);
+    final progress = ValueNotifier<BatchProgress>(
+      BatchProgress(
+        current: 0,
+        total: total,
+        currentLabel: '',
+        phase: BatchPhase.processing,
+      ),
+    );
+    final token = CancelToken();
+
+    final route = DialogRoute<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => BatchProgressDialog(
+        title: title,
+        progress: progress,
+        onCancel: token.cancel,
+      ),
+    );
+    navigator.push(route);
+
+    try {
+      final result = await run(
+        (p) {
+          // A late workflow event must not write through a disposed notifier.
+          if (!mounted) return;
+          progress.value = p;
+        },
+        token,
+      );
+      if (!mounted) return;
+      final (message, completedOperation) = summary(result);
+      if (completedOperation != null) {
+        // Bulk delete removes rows off the list; drop their selection so the
+        // toolbar does not keep offering to delete them.
+        setState(() => _selectedSiteIds.clear());
+      }
+      AppDialogs.showToast(context, message);
+    } finally {
+      // Close only the route this batch pushed, and only while it is still
+      // active: a route the user opened on top stays, and a route already
+      // gone is not removed twice. Wait for the route to finish its reverse
+      // transition before disposing the progress it renders — an already
+      // popped route still completes this future from its own disposal.
+      if (route.isActive && route.navigator?.mounted == true) {
+        route.navigator!.removeRoute(route);
+      }
+      await route.completed;
+      progress.dispose();
     }
   }
 }

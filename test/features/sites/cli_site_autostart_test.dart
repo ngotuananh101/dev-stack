@@ -1,17 +1,44 @@
-import 'dart:io';
-
-import 'package:dev_stack/core/database/app_database_provider.dart';
-import 'package:dev_stack/core/services/log_service.dart';
-import 'package:dev_stack/features/sites/data/cli_process_manager.dart';
-import 'package:dev_stack/features/sites/data/cli_site_autostart.dart';
-import 'package:dev_stack/features/sites/data/sites_provider.dart';
+import 'package:dev_stack/app/providers/sites_bindings.dart';
+import 'package:dev_stack/features/sites/application/site_cli_startup.dart';
+import 'package:dev_stack/features/sites/presentation/providers/sites_dependencies.dart';
+import 'package:dev_stack/features/sites/domain/site_effects.dart';
 import 'package:dev_stack/features/sites/domain/site_model.dart';
+import 'package:dev_stack/features/sites/domain/site_runtime.dart';
+import 'package:dev_stack/features/sites/domain/site_store.dart';
+import 'package:dev_stack/features/sites/presentation/providers/sites_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dev_stack/core/database/app_database.dart';
-import 'package:dev_stack/features/sites/data/sqlite_sites_store.dart';
 
-class _FakeCliProcessManager extends CliProcessManager {
+/// Serves a fixed auto-start list, so the workflow is exercised without SQLite.
+final class _FakeStore implements SiteStore {
+  _FakeStore([this.autoStart = const []]);
+
+  List<SiteModel> autoStart;
+
+  @override
+  List<SiteModel> list() => autoStart;
+
+  @override
+  SiteModel? get(int id) => autoStart.where((s) => s.id == id).firstOrNull;
+
+  @override
+  List<SiteModel> listAutoStartCli() => autoStart;
+
+  @override
+  SiteModel insert(SiteModel site) => site;
+
+  @override
+  List<SiteModel> insertAll(List<SiteModel> sites) => sites;
+
+  @override
+  void update(SiteModel site) {}
+
+  @override
+  void deleteAll(Iterable<int> ids) {}
+}
+
+/// Records what the startup workflow actually drove, and lets a site fail.
+final class _FakeCli implements SiteCliLifecycle {
   final List<int> startedIds = [];
   final Map<int, Object> failures = {};
 
@@ -22,112 +49,213 @@ class _FakeCliProcessManager extends CliProcessManager {
     startedIds.add(site.id);
     return true;
   }
+
+  @override
+  Future<bool> restartSite(SiteModel site) async => true;
+
+  @override
+  Future<bool> stopSite(int siteId) async => true;
 }
 
-void main() {
-  late AppDatabase db;
-  late Directory tempDir;
-  late LogService logger;
+/// Collects the exact logger messages the workflow emits.
+final class _FakeLog {
+  final List<String> warnings = [];
+  final List<String> errors = [];
 
-  setUp(() {
-    tempDir = Directory.systemTemp.createTempSync('cli_autostart_test_');
-    addTearDown(() {
-      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
-    });
+  late final SiteLogSink sink = SiteLogSink(
+    warning: warnings.add,
+    error: errors.add,
+  );
+}
 
-    db = AppDatabase.openInMemory(defaultBaseDir: '/fixture');
-    addTearDown(db.close);
+/// A runtime that would count any start if the UI watcher ever reached it.
+final class _NoopRuntime implements SiteRuntime {
+  int starts = 0;
 
-    logger = LogService(logDir: tempDir.path);
-  });
+  @override
+  Stream<int> get statusStream => const Stream.empty();
 
-  void seed(List<SiteModel> sites) {
-    SqliteSitesStore(db).insertAll(sites);
+  @override
+  bool isSiteRunning(int siteId) => false;
+
+  @override
+  Future<bool> startSite(SiteModel site) async {
+    starts++;
+    return true;
   }
 
-  SiteModel site({
-    required String domain,
-    String siteType = 'cli',
-    bool autoStart = true,
-    String? command = 'npm run dev',
-    int port = 8001,
-  }) => SiteModel(
-    domain: domain,
-    rootDir: tempDir.path,
-    siteType: siteType,
-    command: siteType == 'cli' ? command : null,
-    port: siteType == 'cli' ? port : null,
-    autoStart: autoStart,
-  );
+  @override
+  Future<bool> stopSite(int siteId) async => true;
 
-  group('startAutoStartCliSites', () {
-    test('starts only CLI sites flagged for auto-start', () async {
-      seed([
-        site(domain: 'vue.test'),
-        site(domain: 'manual.test', autoStart: false),
-        site(domain: 'php.test', siteType: 'php'),
+  @override
+  Future<bool> restartSite(SiteModel site) async => true;
+
+  @override
+  List<String> getLogBuffer(int siteId) => const [];
+
+  @override
+  Stream<String> getLogStream(int siteId) => const Stream.empty();
+
+  @override
+  void clearLogs(int siteId) {}
+
+  @override
+  Future<void> openLogFile(String domain) async {}
+
+  @override
+  Future<void> openTerminal(SiteModel site) async {}
+}
+
+SiteModel site({
+  int id = 0,
+  required String domain,
+  String siteType = 'cli',
+  bool autoStart = true,
+  String? command = 'npm run dev',
+}) => SiteModel(
+  id: id,
+  domain: domain,
+  rootDir: '/virtual/$domain',
+  siteType: siteType,
+  command: siteType == 'cli' ? command : null,
+  autoStart: autoStart,
+);
+
+void main() {
+  SiteCliStartup workflow(
+    SiteStore store,
+    SiteCliLifecycle cli,
+    _FakeLog log,
+  ) => SiteCliStartup(store: store, cli: cli, log: log.sink);
+
+  group('SiteCliStartup', () {
+    test('starts the auto-start CLI sites in store order', () async {
+      final store = _FakeStore([
+        site(id: 1, domain: 'vue.test'),
+        site(id: 2, domain: 'react.test'),
       ]);
-      final manager = _FakeCliProcessManager();
+      final cli = _FakeCli();
+      final log = _FakeLog();
 
-      await startAutoStartCliSites(
-        store: SqliteSitesStore(db),
-        manager: manager,
-        logger: logger,
-      );
+      await workflow(store, cli, log).startAutoStartSites();
 
-      expect(manager.startedIds, [1]);
+      expect(cli.startedIds, [1, 2]);
+      expect(log.warnings, isEmpty);
+      expect(log.errors, isEmpty);
     });
 
     test('a failing site does not prevent the remaining ones', () async {
-      seed([site(domain: 'broken.test'), site(domain: 'vue.test')]);
-      final manager = _FakeCliProcessManager()
+      final store = _FakeStore([
+        site(id: 1, domain: 'broken.test'),
+        site(id: 2, domain: 'vue.test'),
+      ]);
+      final cli = _FakeCli()
         ..failures[1] = StateError('Root directory does not exist');
+      final log = _FakeLog();
 
-      await startAutoStartCliSites(
-        store: SqliteSitesStore(db),
-        manager: manager,
-        logger: logger,
+      await workflow(store, cli, log).startAutoStartSites();
+
+      expect(cli.startedIds, [2]);
+      expect(
+        log.errors.single,
+        'Auto-start failed for broken.test: '
+        'Bad state: Root directory does not exist',
       );
-
-      expect(manager.startedIds, [2]);
+      expect(log.warnings, isEmpty);
     });
 
-    test(
-      'skips a CLI site with an empty command instead of throwing',
-      () async {
-        seed([
-          site(domain: 'empty.test', command: '   '),
-          site(domain: 'vue.test'),
-        ]);
-        final manager = _FakeCliProcessManager();
+    test('skips a CLI site with an empty command instead of throwing', () async {
+      final store = _FakeStore([
+        site(id: 1, domain: 'empty.test', command: '   '),
+        site(id: 2, domain: 'vue.test'),
+      ]);
+      final cli = _FakeCli();
+      final log = _FakeLog();
 
-        await startAutoStartCliSites(
-          store: SqliteSitesStore(db),
-          manager: manager,
-          logger: logger,
-        );
+      await workflow(store, cli, log).startAutoStartSites();
 
-        expect(manager.startedIds, [2]);
-      },
-    );
+      expect(cli.startedIds, [2]);
+      expect(
+        log.warnings.single,
+        'Skipping auto-start for empty.test: no start command',
+      );
+      expect(log.errors, isEmpty);
+    });
 
-    test('building the autoDispose Sites provider starts nothing', () async {
-      seed([site(domain: 'vue.test')]);
-      final manager = _FakeCliProcessManager();
+    test('an empty auto-start list spawns nothing', () async {
+      final cli = _FakeCli();
+      final log = _FakeLog();
+
+      await workflow(_FakeStore(), cli, log).startAutoStartSites();
+
+      expect(cli.startedIds, isEmpty);
+      expect(log.warnings, isEmpty);
+      expect(log.errors, isEmpty);
+    });
+  });
+
+  group('sites composition', () {
+    test('startup, lifecycle and UI runtime share the one manager binding', () {
+      final cli = _FakeCli();
+      final log = _FakeLog();
+      final runtime = _NoopRuntime();
+      final store = _FakeStore([site(id: 1, domain: 'vue.test')]);
       final container = ProviderContainer.test(
         overrides: [
-          appDatabaseProvider.overrideWithValue(db),
-          cliProcessManagerProvider.overrideWithValue(manager),
+          ...sitesOverrides(
+            store: store,
+            cli: cli,
+            log: log.sink,
+            runtime: runtime,
+          ),
         ],
       );
+      addTearDown(container.dispose);
 
-      // The Sites tab is what builds this provider; auto-start must not
-      // ride on it, or a dev server stays down until the tab is opened.
-      final sites = await container.read(sitesProvider.future);
-      expect(sites.map((s) => s.domain), ['vue.test']);
+      final startup = container.read(siteCliStartupProvider);
+      expect(identical(startup.store, store), isTrue);
+      expect(identical(startup.cli, cli), isTrue);
+      expect(identical(startup.log, log.sink), isTrue);
+      expect(identical(container.read(siteCliLifecycleProvider), cli), isTrue);
+    });
+
+    test('mounting the UI runtime watcher starts nothing', () async {
+      final cli = _FakeCli();
+      final runtime = _NoopRuntime();
+      final container = ProviderContainer.test(
+        overrides: [
+          ...sitesOverrides(
+            store: _FakeStore(),
+            cli: cli,
+            runtime: runtime,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // Reading the observed provider is what mounting the Sites screen does.
+      // Auto-start must not ride on it, or a dev server stays down until the
+      // tab is opened.
+      expect(container.read(cliRunningSitesProvider), isEmpty);
       await Future<void>.delayed(Duration.zero);
 
-      expect(manager.startedIds, isEmpty);
+      expect(cli.startedIds, isEmpty);
+      expect(runtime.starts, 0);
+    });
+
+    test('unbound startup slot stays a clear composition error', () {
+      final container = ProviderContainer.test();
+      addTearDown(container.dispose);
+      expect(
+        () => container.read(siteCliStartupProvider),
+        throwsA(
+          predicate(
+            (e) => e
+                .toString()
+                .contains('siteCliStartupProvider must be bound'),
+          ),
+        ),
+      );
     });
   });
 }

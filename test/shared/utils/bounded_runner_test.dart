@@ -1,4 +1,4 @@
-import 'package:dev_stack/features/sites/domain/batch_models.dart';
+import 'package:dev_stack/shared/utils/batch_models.dart';
 import 'package:dev_stack/shared/utils/bounded_runner.dart';
 import 'package:flutter_test/flutter_test.dart';
 

@@ -1,4 +1,5 @@
 import 'package:dev_stack/features/sites/domain/site_model.dart';
+import '../../../../helpers/site_runtime_fixture.dart';
 import 'package:dev_stack/features/sites/presentation/widgets/site_table.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +15,7 @@ void main() {
   );
 
   Widget host(List<SiteModel> sites) => ProviderScope(
+    overrides: siteRuntimeOverrides(),
     child: MaterialApp(
       home: Scaffold(
         body: Padding(

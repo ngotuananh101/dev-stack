@@ -9,8 +9,7 @@ import '../../../../shared/widgets/app_modal_header.dart';
 import '../../../../shared/widgets/app_text_field.dart';
 import '../../../../shared/utils/modal_sizing.dart';
 import '../../domain/tunnel_model.dart';
-import '../../data/tunnel_manager_service.dart';
-import '../../../sites/data/sites_provider.dart';
+import '../providers/tunnels_controller.dart';
 
 class CreateTunnelModal extends ConsumerStatefulWidget {
   final TunnelModel? initialTunnel;
@@ -70,6 +69,9 @@ class _CreateTunnelModalState extends ConsumerState<CreateTunnelModal> {
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
 
+    // Resolve while the modal is alive; the form may close across the await.
+    final save = ref.read(tunnelSaveProvider);
+
     final isEditing = widget.initialTunnel != null;
     final tunnel = TunnelModel(
       id: isEditing ? widget.initialTunnel!.id : 0,
@@ -91,7 +93,9 @@ class _CreateTunnelModalState extends ConsumerState<CreateTunnelModal> {
       lastActiveAt: isEditing ? widget.initialTunnel!.lastActiveAt : null,
     );
 
-    await ref.read(tunnelManagerServiceProvider).saveTunnel(tunnel);
+    // Persist, then return the submitted draft (not the persisted row): the
+    // caller distinguishes form submission from the quick-start flow.
+    await save(tunnel);
     if (mounted) {
       Navigator.of(context).pop(tunnel);
     }
@@ -113,7 +117,7 @@ class _CreateTunnelModalState extends ConsumerState<CreateTunnelModal> {
 
   @override
   Widget build(BuildContext context) {
-    final sitesAsync = ref.watch(sitesProvider);
+    final sitesAsync = ref.watch(tunnelSiteDomainOptionsProvider);
     final dims = modalDimensions(context, ModalSize.md);
 
     return Dialog(
@@ -443,9 +447,9 @@ class _CreateTunnelModalState extends ConsumerState<CreateTunnelModal> {
     );
   }
 
-  Widget _buildTargetSiteField(AsyncValue<List<dynamic>> sitesAsync) {
+  Widget _buildTargetSiteField(AsyncValue<List<String>> sitesAsync) {
     final siteDomains = sitesAsync.when(
-      data: (sites) => sites.map<String>((s) => s.domain as String).toList(),
+      data: (domains) => domains,
       loading: () => <String>[],
       error: (e, st) => <String>[],
     );

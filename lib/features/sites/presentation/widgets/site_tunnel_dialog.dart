@@ -11,13 +11,12 @@ import '../../../../shared/widgets/app_modal_header.dart';
 import '../../../../shared/widgets/status_chip.dart';
 import '../../../../shared/utils/app_dialogs.dart';
 import '../../../../shared/utils/modal_sizing.dart';
-import '../../../tunnels/data/tunnels_provider.dart';
-import '../../../tunnels/data/tunnel_manager_service.dart';
 import '../../../tunnels/domain/tunnel_model.dart';
 import '../../../tunnels/domain/tunnel_session.dart';
 import '../../../tunnels/presentation/widgets/create_tunnel_modal.dart';
 import '../../../tunnels/presentation/widgets/tunnel_qr_modal.dart';
 import '../../domain/site_model.dart';
+import '../providers/sites_controller.dart';
 
 /// A popup dialog that lets the user share a site via a tunnel.
 ///
@@ -40,8 +39,9 @@ class SiteTunnelDialog extends ConsumerStatefulWidget {
 class _SiteTunnelDialogState extends ConsumerState<SiteTunnelDialog> {
   @override
   Widget build(BuildContext context) {
-    final tunnelsAsync = ref.watch(tunnelsStreamProvider);
-    final sessions = ref.watch(tunnelSessionsProvider);
+    final view = ref.watch(siteTunnelViewProvider);
+    final tunnelsAsync = view.tunnels;
+    final sessions = view.sessions;
     final dims = modalDimensions(context, ModalSize.md);
 
     return Dialog(
@@ -306,6 +306,7 @@ class _SiteTunnelDialogState extends ConsumerState<SiteTunnelDialog> {
     bool isConnecting,
     bool hasError,
   ) {
+    final actions = ref.read(siteTunnelActionsProvider);
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
@@ -314,25 +315,21 @@ class _SiteTunnelDialogState extends ConsumerState<SiteTunnelDialog> {
             label: 'Start Tunnel',
             style: AppButtonStyle.success,
             icon: const Icon(LucideIcons.play, size: 14),
-            onPressed: () =>
-                ref.read(tunnelSessionsProvider.notifier).start(tunnel),
+            onPressed: () => actions.start(tunnel),
           )
         else if (isConnecting)
           AppButton(
             label: 'Cancel',
             style: AppButtonStyle.danger,
             icon: const Icon(LucideIcons.x, size: 14),
-            onPressed: () => ref
-                .read(tunnelSessionsProvider.notifier)
-                .cancelStart(tunnel.id),
+            onPressed: () => actions.cancelStart(tunnel.id),
           )
         else
           AppButton(
             label: 'Stop',
             style: AppButtonStyle.danger,
             icon: const Icon(LucideIcons.square, size: 14),
-            onPressed: () =>
-                ref.read(tunnelSessionsProvider.notifier).stop(tunnel.id),
+            onPressed: () => actions.stop(tunnel.id),
           ),
       ],
     );
@@ -353,6 +350,11 @@ class _SiteTunnelDialogState extends ConsumerState<SiteTunnelDialog> {
   }
 
   void _startQuickTunnel() async {
+    // Resolve the actions while the dialog is alive: after the first await the
+    // widget (and its `ref`) may be disposed, so a later `ref.read` would
+    // throw. Save, refresh and start all go through this one captured handle.
+    final actions = ref.read(siteTunnelActionsProvider);
+
     final tunnel = TunnelModel(
       name: widget.site.domain,
       provider: 'cloudflare',
@@ -364,15 +366,16 @@ class _SiteTunnelDialogState extends ConsumerState<SiteTunnelDialog> {
       createdAt: DateTime.now(),
     );
 
-    final savedTunnel = await ref
-        .read(tunnelManagerServiceProvider)
-        .saveTunnel(tunnel);
+    // The persisted row is what start must receive. A throw from save aborts
+    // here: nothing is refreshed or started.
+    final savedTunnel = await actions.save(tunnel);
 
     // Refresh the tunnels stream so the newly saved tunnel is picked up.
-    // ignore: unused_result
-    ref.refresh(tunnelsStreamProvider);
+    actions.refresh();
 
-    await ref.read(tunnelSessionsProvider.notifier).start(savedTunnel);
+    // A thrown start aborts before the close; a normal return only means the
+    // start attempt settled (the reported status may still be `error`).
+    await actions.start(savedTunnel);
 
     if (mounted) {
       Navigator.of(context).pop();
