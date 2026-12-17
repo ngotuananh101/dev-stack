@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { fixtureDir, loadUpdater, plain, response } = require("./updater_test_helpers.cjs");
 
-test("MariaDB fetcher rewrites http download URLs to https and preserves existing https URLs", async (t) => {
+test("MariaDB Linux selects server archives instead of plugins with the same suffix", async (t) => {
   const rootApi = "https://downloads.mariadb.org/rest-api/mariadb/";
   const majorApi = "https://downloads.mariadb.org/rest-api/mariadb/11.4";
 
@@ -23,6 +23,10 @@ test("MariaDB fetcher rewrites http download URLs to https and preserves existin
     releases: {
       "11.4.5": {
         files: [
+          {
+            file_name: "mariadb-plugin-tidesdb-11.4.5-linux-systemd-x86_64.tar.gz",
+            file_download_url: "https://mirror.mariadb.org/11.4.5/mariadb-plugin-tidesdb-11.4.5-linux-systemd-x86_64.tar.gz",
+          },
           {
             file_name: "mariadb-11.4.5-linux-systemd-x86_64.tar.gz",
             file_download_url: httpUrl,
@@ -48,17 +52,6 @@ test("MariaDB fetcher rewrites http download URLs to https and preserves existin
 
   const u = loadUpdater(fakeFetch, fixtureDir(t));
 
-  // 1. Direct call to fetchMariadbReleases
-  const versionsDirect = await u.fetchMariadbReleases((f) =>
-    f.file_name?.endsWith("-linux-systemd-x86_64.tar.gz"),
-  );
-
-  // Assert an http:// MariaDB file_download_url becomes https://
-  assert.equal(versionsDirect["11.4.5"], expectedHttpsUrl);
-  // Assert an already-https:// URL is left byte-identical
-  assert.strictEqual(versionsDirect["11.4.4"], alreadyHttpsUrl);
-
-  // 2. Integration call via fetchersLinux.mariadb()
   const versionsLinux = await u.fetchersLinux.mariadb();
   assert.deepEqual(plain(versionsLinux), {
     "11.4.5": expectedHttpsUrl,

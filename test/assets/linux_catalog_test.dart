@@ -47,6 +47,56 @@ void main() {
     },
   );
 
+  for (final file in ['apps.json', 'apps-linux.json', 'new-apps.json']) {
+    test('$file lists only stable Node.js versions', () async {
+      final catalog = jsonDecode(
+        await File('assets/data/$file').readAsString(),
+      );
+      final node = (catalog['apps'] as List).singleWhere(
+        (entry) => entry['id'] == 'nodejs',
+      );
+      final versions = (node['versions'] as Map).keys;
+      expect(versions, isNotEmpty);
+      expect(versions, everyElement(matches(r'^\d+\.\d+\.\d+$')));
+    });
+  }
+
+  test('bundled RustFS uses a versioned ZIP with a checksum', () async {
+    final app = (await loadApps()).singleWhere((a) => a['id'] == 'rustfs');
+    final versions = app['versions'] as Map;
+    expect(versions, isNotEmpty);
+    for (final entry in versions.entries) {
+      expect(
+        entry.value,
+        'https://github.com/rustfs/rustfs/releases/download/${entry.key}/rustfs-linux-x86_64-musl-v${entry.key}.zip',
+      );
+      expect((app['sha256'] as Map)[entry.key], matches(r'^[a-f0-9]{64}$'));
+    }
+  });
+
+  test(
+    'bundled MongoDB does not offer Ubuntu 20.04 a missing archive',
+    () async {
+      final catalog = await loadApps();
+      final focal = AppsRepository.mergeAppsCatalog(
+        catalog,
+        {},
+        mongoDistro: 'ubuntu2004',
+      ).singleWhere((app) => app.appId == 'mongodb');
+      final noble = AppsRepository.mergeAppsCatalog(
+        catalog,
+        {},
+        mongoDistro: 'ubuntu2404',
+      ).singleWhere((app) => app.appId == 'mongodb');
+      expect(noble.versions.first, '9.0.9');
+      expect(focal.versions, isNot(contains('9.0.9')));
+      expect(
+        focal.versionLinks[focal.versions.first],
+        contains('-ubuntu2004-'),
+      );
+    },
+  );
+
   test('Compass is an installable Linux GUI with an official checksum', () async {
     final app = (await loadApps()).singleWhere(
       (a) => a['id'] == 'mongodb-compass',

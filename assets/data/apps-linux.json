@@ -38,7 +38,8 @@
       "exec_file": "node",
       "cli_file": "node",
       "versions": {
-        "27.0.0-alpha.0.0.0": "https://nodejs.org/dist/v27.0.0-alpha.0.0.0/node-v27.0.0-alpha.0.0.0-linux-x64.tar.gz",
+        "26.15.0": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-x64.tar.gz",
+        "26.14.0": "https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-x64.tar.gz",
         "26.13.0": "https://nodejs.org/dist/v26.13.0/node-v26.13.0-linux-x64.tar.gz",
         "26.12.1": "https://nodejs.org/dist/v26.12.1/node-v26.12.1-linux-x64.tar.gz",
         "26.11.1": "https://nodejs.org/dist/v26.11.1/node-v26.11.1-linux-x64.tar.gz",
@@ -184,6 +185,8 @@
         "18.0.0": "https://nodejs.org/dist/v18.0.0/node-v18.0.0-linux-x64.tar.gz"
       },
       "lts_labels": {
+        "26.15.0": "Lithium",
+        "26.14.0": "Lithium",
         "26.13.0": "Lithium",
         "24.22.2": "Krypton",
         "24.22.1": "Krypton",
@@ -443,6 +446,7 @@
       "default_username": "root",
       "default_password": "",
       "versions": {
+        "13.2.1": "https://downloads.mariadb.org/rest-api/mariadb/13.2.1/mariadb-13.2.1-linux-systemd-x86_64.tar.gz",
         "13.1.1": "https://downloads.mariadb.org/rest-api/mariadb/13.1.1/mariadb-13.1.1-linux-systemd-x86_64.tar.gz",
         "13.0.2": "https://downloads.mariadb.org/rest-api/mariadb/13.0.2/mariadb-13.0.2-linux-systemd-x86_64.tar.gz",
         "12.3.3": "https://downloads.mariadb.org/rest-api/mariadb/12.3.3/mariadb-12.3.3-linux-systemd-x86_64.tar.gz",
@@ -480,8 +484,27 @@
       "exec_file": "mongod",
       "cli_file": "mongos",
       "versions": {
-        "8.0.4": "https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-{mongo_distro}-8.0.4.tgz",
-        "7.0.16": "https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-{mongo_distro}-7.0.16.tgz"
+        "8.0.40": "https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-{mongo_distro}-8.0.40.tgz"
+      },
+      "versions_by_distro": {
+        "ubuntu2004": {
+          "8.0.40": "https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-ubuntu2004-8.0.40.tgz",
+          "7.0.50": "https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-ubuntu2004-7.0.50.tgz"
+        },
+        "ubuntu2204": {
+          "9.0.9": "https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-ubuntu2204-9.0.9.tgz",
+          "8.0.40": "https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-ubuntu2204-8.0.40.tgz",
+          "7.0.50": "https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-ubuntu2204-7.0.50.tgz"
+        },
+        "ubuntu2404": {
+          "9.0.9": "https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-ubuntu2404-9.0.9.tgz",
+          "8.0.40": "https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-ubuntu2404-8.0.40.tgz"
+        },
+        "debian12": {
+          "9.0.9": "https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-debian12-9.0.9.tgz",
+          "8.0.40": "https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-debian12-8.0.40.tgz",
+          "7.0.50": "https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-debian12-7.0.50.tgz"
+        }
       }
     },
     {
@@ -527,7 +550,10 @@
       "repo": "rustfs/rustfs",
       "includePrereleases": true,
       "versions": {
-        "1.0.0-alpha.99": "https://github.com/rustfs/rustfs/releases/download/1.0.0-alpha.99/rustfs-linux-x86_64-latest.tar.gz"
+        "1.0.7": "https://github.com/rustfs/rustfs/releases/download/1.0.7/rustfs-linux-x86_64-musl-v1.0.7.zip"
+      },
+      "sha256": {
+        "1.0.7": "c90a40ba8cdc1468c71029a4d65fdd13449720183d3a8e00bc61ab09fcd448a5"
       }
     },
     {

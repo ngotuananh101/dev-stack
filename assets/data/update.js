@@ -65,7 +65,7 @@ async function fetchMariadbReleases(fileMatcher) {
     if (!majorData.releases) continue;
 
     for (const [releaseVer, details] of Object.entries(majorData.releases)) {
-      const match = details.files?.find(fileMatcher);
+      const match = details.files?.find((file) => fileMatcher(file, releaseVer));
       if (match?.file_download_url) {
         versions[releaseVer] = match.file_download_url.replace(
           /^http:\/\//,
@@ -77,27 +77,25 @@ async function fetchMariadbReleases(fileMatcher) {
   return versions;
 }
 
-/**
- * Helper fetch danh sách bản phát hành Node.js theo phiên bản major tối thiểu và urlBuilder
- */
-async function fetchNodejsReleases({ minMajor, urlBuilder }) {
+const STABLE_VERSION = /^\d+\.\d+\.\d+$/;
+const MONGODB_LINUX_TARGETS = ["ubuntu2004", "ubuntu2204", "ubuntu2404", "debian12"];
+const MONGODB_LINUX_ARCHIVES = "https://fastdl.mongodb.org/linux/mongodb-linux-x86_64";
+
+async function fetchNodejsReleases({ minMajor, archive, urlBuilder }) {
   const res = await fetch("https://nodejs.org/download/release/index.json");
   const data = await res.json();
   const versions = {};
   const ltsLabels = {};
-  data
-    .filter(
-      (v) =>
-        Number.parseInt(v.version.replace("v", "").split(".")[0], 10) >=
-        minMajor,
-    )
-    .forEach((v) => {
-      const ver = v.version.replace("v", "");
-      versions[ver] = urlBuilder(ver);
-      if (v.lts) {
-        ltsLabels[ver] = typeof v.lts === "string" ? v.lts : "LTS";
-      }
-    });
+  for (const release of data) {
+    const version = release.version?.replace(/^v/, "");
+    if (!STABLE_VERSION.test(version) ||
+        Number.parseInt(version, 10) < minMajor ||
+        !release.files?.includes(archive)) continue;
+    versions[version] = urlBuilder(version);
+    if (release.lts) {
+      ltsLabels[version] = typeof release.lts === "string" ? release.lts : "LTS";
+    }
+  }
   return { versions, ltsLabels };
 }
 
@@ -459,6 +457,7 @@ const fetchersWindows = {
   nodejs() {
     return fetchNodejsReleases({
       minMajor: 4,
+      archive: "win-x64-zip",
       urlBuilder: (ver) =>
         `https://nodejs.org/dist/v${ver}/node-v${ver}-win-x64.zip`,
     });
@@ -768,6 +767,7 @@ const fetchersLinux = {
   nodejs() {
     return fetchNodejsReleases({
       minMajor: 18,
+      archive: "linux-x64",
       urlBuilder: (ver) =>
         `https://nodejs.org/dist/v${ver}/node-v${ver}-linux-x64.tar.gz`,
     });
@@ -844,9 +844,9 @@ const fetchersLinux = {
 
   mariadb() {
     return fetchMariadbReleases(
-      (f) =>
-        f.file_name?.endsWith("-linux-systemd-x86_64.tar.gz") ||
-        f.file_name?.endsWith("-linux-x86_64.tar.gz"),
+      (file, version) =>
+        file.file_name === `mariadb-${version}-linux-systemd-x86_64.tar.gz` ||
+        file.file_name === `mariadb-${version}-linux-x86_64.tar.gz`,
     );
   },
 
@@ -854,27 +854,24 @@ const fetchersLinux = {
     const res = await fetch("https://downloads.mongodb.org/current.json");
     const json = await res.json();
     const versions = {};
-    json.versions?.forEach((v) => {
-      if (v.version.match(/-(rc|alpha|beta)/i)) return;
-      const dl = v.downloads?.find(
-        (d) =>
-          (d.target === "ubuntu2204" ||
-            d.target === "ubuntu2004" ||
-            d.target === "debian12" ||
-            d.target === "linux") &&
-          d.arch === "x86_64" &&
-          d.edition === "base" &&
-          !d.archive?.url?.includes("enterprise"),
-      );
-      if (dl?.archive?.url) {
-        // Replace concrete target with {mongo_distro} placeholder
-        versions[v.version] = dl.archive.url.replace(
-          /-(ubuntu2204|ubuntu2004|ubuntu2404|debian12)-/,
-          "-{mongo_distro}-",
-        );
+    const byDistro = {};
+    for (const { version, downloads = [] } of json.versions ?? []) {
+      if (!STABLE_VERSION.test(version)) continue;
+      const availableTargets = new Set();
+      for (const { target, arch, edition, archive } of downloads) {
+        if (!MONGODB_LINUX_TARGETS.includes(target) || arch !== "x86_64" ||
+            (edition !== "base" && edition !== "targeted") ||
+            archive?.url !== `${MONGODB_LINUX_ARCHIVES}-${target}-${version}.tgz`) continue;
+        (byDistro[target] ??= {})[version] = archive.url;
+        availableTargets.add(target);
       }
-    });
-    return versions;
+      // Older clients substitute any supported target into this template.
+      if (availableTargets.size === MONGODB_LINUX_TARGETS.length) {
+        versions[version] = `${MONGODB_LINUX_ARCHIVES}-{mongo_distro}-${version}.tgz`;
+      }
+    }
+    if (Object.keys(byDistro).length === 0) return null;
+    return { versions, byDistro };
   },
 
   async meilisearch() {
@@ -915,20 +912,22 @@ const fetchersLinux = {
     );
     const data = await res.json();
     const versions = {};
+    const sha256 = {};
     if (!Array.isArray(data)) return {};
-    data.forEach((r) => {
-      const ver = r.tag_name.replace(/^v/i, "");
-      const asset = r.assets?.find(
-        (a) =>
-          a.name.toLowerCase().includes("linux") &&
-          a.name.toLowerCase().includes("x86_64") &&
-          a.name.toLowerCase().endsWith(".tar.gz"),
-      );
-      if (asset) {
-        versions[ver] = asset.browser_download_url;
-      }
-    });
-    return versions;
+    for (const release of data) {
+      if (release.draft || typeof release.tag_name !== "string") continue;
+      const version = release.tag_name.replace(/^v/i, "");
+      // Prefer musl so the portable binary does not depend on the host glibc.
+      const prefix = "rustfs-linux-x86_64-";
+      const suffix = `-v${version}.zip`;
+      const asset = release.assets?.find((a) => a.name === `${prefix}musl${suffix}`) ??
+        release.assets?.find((a) => a.name === `${prefix}gnu${suffix}`);
+      if (!asset?.browser_download_url) continue;
+      versions[version] = asset.browser_download_url;
+      const digest = /^sha256:([a-f0-9]{64})$/i.exec(asset.digest ?? "");
+      if (digest) sha256[version] = digest[1].toLowerCase();
+    }
+    return { versions, sha256 };
   },
 
   github(repoPath, options = {}) {
@@ -1381,6 +1380,13 @@ function checksumsForVersions(versions, checksums) {
 function applyFetchedVersions(app, fetchedResult) {
   if (!fetchedResult) return;
 
+  if (app.id === "mongodb" && fetchedResult.byDistro) {
+    app.versions = sortVersionsObject(fetchedResult.versions);
+    app.versions_by_distro = Object.fromEntries(MONGODB_LINUX_TARGETS
+      .map((target) => [target, sortVersionsObject(fetchedResult.byDistro[target])]));
+    return;
+  }
+
   if (portableBundleRuntime(app)) {
     app.versions = Object.fromEntries(
       sortVersions(Object.keys(fetchedResult.versions ?? {}))
@@ -1470,11 +1476,24 @@ function applyFallbackVersions(app, oldData, fetchedResult = null) {
     return;
   }
 
+  if (app.id === "mongodb") {
+    // A fresh distro map is authoritative, even if no version covers every target.
+    if (app.versions_by_distro) return;
+    if (oldApp?.versions_by_distro) app.versions_by_distro = oldApp.versions_by_distro;
+  }
+
   if ((!app.versions || Object.keys(app.versions).length === 0) && oldApp?.versions) {
     // Legacy cached catalogs must never restore package-manager sentinels.
     app.versions = Object.fromEntries(Object.entries(oldApp.versions)
-      .filter(([, url]) => typeof url === "string" && url.startsWith("https://")));
-    if (oldApp.lts_labels) app.lts_labels = oldApp.lts_labels;
+      .filter(([version, url]) =>
+        typeof url === "string" && url.startsWith("https://") &&
+        (app.id !== "nodejs" || STABLE_VERSION.test(version))));
+    if (oldApp.lts_labels) {
+      app.lts_labels = app.id === "nodejs"
+        ? Object.fromEntries(Object.entries(oldApp.lts_labels)
+          .filter(([version]) => Object.hasOwn(app.versions, version)))
+        : oldApp.lts_labels;
+    }
   }
 
   if (app.versions && oldApp?.sha256) {

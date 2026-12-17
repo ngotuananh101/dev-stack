@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'package:flutter/foundation.dart' show visibleForTesting;
 
 /// Utility to detect Linux distribution info and resolve
 /// distro-specific download URL placeholders (e.g. `{mongo_distro}`, `{version_id}`)
@@ -63,7 +62,6 @@ class LinuxDistroResolver {
   }
 
   /// Maps detected distro codename to the best available MongoDB distribution target.
-  @visibleForTesting
   static String resolveMongoDistro({String? osReleaseContent, bool? isLinux}) {
     final codename = _detectCodename(
       osReleaseContent: osReleaseContent,

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/services/linux_distro_resolver.dart';
 import 'sqlite_installed_apps_store.dart';
 
 import 'package:path/path.dart' as p;
@@ -58,8 +59,12 @@ class AppsRepository {
 
   static List<AppModel> mergeAppsCatalog(
     List<dynamic> appsJson,
-    Map<String, InstalledApp> installedMap,
-  ) {
+    Map<String, InstalledApp> installedMap, {
+    String? mongoDistro,
+  }) {
+    final target =
+        mongoDistro ??
+        (Platform.isLinux ? LinuxDistroResolver.resolveMongoDistro() : null);
     return appsJson
         .asMap()
         .entries
@@ -81,7 +86,13 @@ class AppsRepository {
             categories = List<String>.from(json['category']);
           }
 
-          final rawVersions = json['versions'];
+          final versionsByDistro = json['versions_by_distro'];
+          // When present, the distro map is authoritative. An absent target
+          // means there is no supported archive, not a legacy fallback.
+          final rawVersions =
+              appId == 'mongodb' && target != null && versionsByDistro is Map
+              ? versionsByDistro[target]
+              : json['versions'];
           final Map<String, dynamic> versionsMap = rawVersions is Map
               ? (Map<String, dynamic>.from(rawVersions)..removeWhere(
                   (_, url) => url is! String || !isSecureCatalogUrl(url),

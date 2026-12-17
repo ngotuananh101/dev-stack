@@ -23,6 +23,7 @@
       "exec_file": "node.exe",
       "cli_file": "node.exe",
       "versions": {
+        "26.15.0": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-win-x64.zip",
         "25.9.0": "https://nodejs.org/dist/v25.9.0/node-v25.9.0-win-x64.zip",
         "25.8.2": "https://nodejs.org/dist/v25.8.2/node-v25.8.2-win-x64.zip",
         "25.7.0": "https://nodejs.org/dist/v25.7.0/node-v25.7.0-win-x64.zip",
