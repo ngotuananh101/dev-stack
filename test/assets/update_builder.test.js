@@ -79,6 +79,28 @@ test("release assets beyond the embedded list are discovered by pagination", asy
   ]);
 });
 
+test("builder follows next links with optional whitespace before the semicolon", async (t) => {
+  const redis = redisAsset("8.10.3");
+  const network = githubNetwork({
+    releasePages: [[], [release(7)]],
+    assetsByRelease: { 7: [[], [redis]] },
+    override(url) {
+      if (url === releasesApi + "1") {
+        return response([], { link: `<${releasesApi}2> ; rel="next"` });
+      }
+      if (url === assetsApi("7") + "1") {
+        return response([], {
+          link: `<${assetsApi("7")}1>; rel="prev", <${assetsApi("7")}2>\t; rel="next"`,
+        });
+      }
+    },
+  });
+  const u = loadUpdater(network.fetch, fixtureDir(t));
+
+  const result = await u.fetchersLinux.redis();
+  assert.deepEqual(plain(result.versions), { "8.10.3": redis.browser_download_url });
+});
+
 test("Redis keeps every supported patch and prefers the newest build per version", async (t) => {
   const newest = redisAsset("8.10.3", {
     tag: "runtimes-2026-11-06",

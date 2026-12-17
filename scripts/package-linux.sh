@@ -7,7 +7,7 @@ ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${ROOT_DIR}"
 
 # Support Ayatana pkg-config fallback if extracted in /tmp
-if [ -d "/tmp/ayatana/root/usr/lib64/pkgconfig" ]; then
+if [[ -d "/tmp/ayatana/root/usr/lib64/pkgconfig" ]]; then
   export PKG_CONFIG_PATH="/tmp/ayatana/root/usr/lib64/pkgconfig:${PKG_CONFIG_PATH}"
 fi
 
@@ -33,7 +33,7 @@ cp -r build/linux/x64/release/bundle/* "${APPDIR}/"
 
 # Bundle Ayatana & dbusmenu shared libraries if available on host system
 for libpath in /usr/lib64/libayatana* /usr/lib64/libdbusmenu* /usr/lib/x86_64-linux-gnu/libayatana* /usr/lib/x86_64-linux-gnu/libdbusmenu*; do
-  if [ -e "$libpath" ]; then
+  if [[ -e "$libpath" ]]; then
     cp -P "$libpath" "${APPDIR}/lib/" 2>/dev/null || true
   fi
 done
@@ -63,17 +63,18 @@ exec "${HERE}/dev_stack" "$@"
 EOF
 chmod +x "${APPDIR}/AppRun"
 
-# Locate or download appimagetool
-APPIMAGETOOL=""
+# Prefer an installed tool. Never run a preexisting executable from /tmp.
 if command -v appimagetool >/dev/null 2>&1; then
   APPIMAGETOOL="appimagetool"
-elif [ -x "/tmp/appimagetool-x86_64.AppImage" ]; then
-  APPIMAGETOOL="/tmp/appimagetool-x86_64.AppImage"
 else
   echo "Downloading appimagetool..."
-  curl -L -o /tmp/appimagetool-x86_64.AppImage https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-  chmod +x /tmp/appimagetool-x86_64.AppImage
-  APPIMAGETOOL="/tmp/appimagetool-x86_64.AppImage"
+  APPIMAGETOOL_DIR="$(mktemp -d)"
+  trap 'rm -rf -- "${APPIMAGETOOL_DIR}"' EXIT
+  APPIMAGETOOL="${APPIMAGETOOL_DIR}/appimagetool-x86_64.AppImage"
+  curl --disable --fail --show-error --location --proto '=https' --proto-redir '=https' \
+    -o "${APPIMAGETOOL}" \
+    https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+  chmod +x "${APPIMAGETOOL}"
 fi
 
 OUTPUT_APPIMAGE="dist/ponta-dev-stack-linux-x64.AppImage"

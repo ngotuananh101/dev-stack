@@ -347,11 +347,14 @@ async function fetchFlutterReleases(os) {
     `https://storage.googleapis.com/flutter_infra_release/releases/${file}`,
   );
   const data = await res.json();
-  if (!Array.isArray(data?.releases) || !data.base_url) {
+  if (!Array.isArray(data?.releases) || typeof data.base_url !== "string") {
     throw new Error("Malformed Flutter release index");
   }
 
-  const baseUrl = String(data.base_url).replace(/\/+$/, "");
+  let baseEnd = data.base_url.length;
+  while (baseEnd > 0 && data.base_url[baseEnd - 1] === "/") baseEnd--;
+  if (baseEnd === 0) throw new Error("Malformed Flutter release index");
+  const baseUrl = data.base_url.slice(0, baseEnd);
   const versions = {};
   const sha256 = {};
   for (const release of data.releases) {
@@ -615,6 +618,13 @@ function builderLinkIsValid(url, pathPattern) {
 // repository's release and release-asset pathnames are acceptable targets.
 const BUILDER_RELEASE_PATH = new RegExp(`^${BUILDER_RELEASES_PATH}$`);
 
+function builderNextLink(headers) {
+  const link = headers.get("link");
+  // Exclude both delimiters from the target so a failed match cannot
+  // rescan it from another opening bracket.
+  return link == null ? null : /<([^<>]+)>[ \t]*;[ \t]*rel="next"/.exec(link)?.[1] ?? null;
+}
+
 function githubReleaseHeaders() {
   return {
     Accept: "application/vnd.github+json",
@@ -647,7 +657,7 @@ async function fetchBuilderReleasePages() {
       }
       releases.push(release);
     }
-    url = res.headers.get("link")?.match(/<([^>]+)>;\s*rel="next"/)?.[1] ?? null;
+    url = builderNextLink(res.headers);
   }
   return releases;
 }
@@ -676,7 +686,7 @@ async function fetchBuilderReleaseAssets(releaseId) {
       }
       assets.push(asset);
     }
-    url = res.headers.get("link")?.match(/<([^>]+)>;\s*rel="next"/)?.[1] ?? null;
+    url = builderNextLink(res.headers);
   }
   return assets;
 }
@@ -715,7 +725,7 @@ function builderRuntimeIndex(runtime) {
 function selectBuilderRuntime(runtimeIndex, accept) {
   const versions = Object.fromEntries(
     sortVersions(Object.keys(runtimeIndex.versions))
-      .filter(accept)
+      .filter((version) => accept(version))
       .map((version) => [version, runtimeIndex.versions[version]]),
   );
   const sha256 = Object.fromEntries(
@@ -1510,28 +1520,28 @@ async function updatePlatformCatalog({
 }
 
 async function main() {
-  try {
-    // 1. Cập nhật Windows Catalog (new-apps.json)
-    await updatePlatformCatalog({
-      platformName: "Windows",
-      baseApps: baseWindowsApps,
-      fetchers: fetchersWindows,
-      outputFileName: "new-apps.json",
-      existingFileName: "apps.json",
-    });
+  // 1. Cập nhật Windows Catalog (new-apps.json)
+  await updatePlatformCatalog({
+    platformName: "Windows",
+    baseApps: baseWindowsApps,
+    fetchers: fetchersWindows,
+    outputFileName: "new-apps.json",
+    existingFileName: "apps.json",
+  });
 
-    // 2. Cập nhật Linux Catalog (new-apps-linux.json)
-    await updatePlatformCatalog({
-      platformName: "Linux",
-      baseApps: baseLinuxApps,
-      fetchers: fetchersLinux,
-      outputFileName: "new-apps-linux.json",
-      existingFileName: "apps-linux.json",
-    });
-  } catch (error) {
-    console.error("Lỗi cập nhật tổng thể:", error);
-    process.exit(1);
-  }
+  // 2. Cập nhật Linux Catalog (new-apps-linux.json)
+  await updatePlatformCatalog({
+    platformName: "Linux",
+    baseApps: baseLinuxApps,
+    fetchers: fetchersLinux,
+    outputFileName: "new-apps-linux.json",
+    existingFileName: "apps-linux.json",
+  });
 }
 
-if (require.main === module) main();
+if (require.main === module) {
+  main().catch((error) => {
+    console.error("Lỗi cập nhật tổng thể:", error);
+    process.exitCode = 1;
+  });
+}

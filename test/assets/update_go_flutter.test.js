@@ -155,6 +155,38 @@ test("Flutter keeps stable builds only and resolves archives against base_url", 
   });
 });
 
+test("Flutter rejects a base_url that is not a string", async (t) => {
+  const u = loadUpdater(
+    network({
+      [FLUTTER_LINUX_INDEX]: {
+        ...flutterIndex([flutterRelease("3.47.9", "linux")]),
+        base_url: 123,
+      },
+    }),
+    fixtureDir(t),
+  );
+
+  await assert.rejects(() => u.fetchersLinux.flutter(), /Malformed Flutter release index/);
+});
+
+test("Flutter trims trailing slashes from base_url before joining archives", async (t) => {
+  const u = loadUpdater(
+    network({
+      [FLUTTER_LINUX_INDEX]: {
+        ...flutterIndex([flutterRelease("3.47.9", "linux")]),
+        base_url: "https://storage.googleapis.com/flutter_infra_release/releases///",
+      },
+    }),
+    fixtureDir(t),
+  );
+
+  const result = await u.fetchersLinux.flutter();
+  assert.equal(
+    result.versions["3.47.9"],
+    "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.47.9-stable.tar.xz",
+  );
+});
+
 test("Flutter on Windows asks for the Windows index", async (t) => {
   const requests = [];
   const u = loadUpdater(async (url) => {
