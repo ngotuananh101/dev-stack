@@ -105,9 +105,8 @@ function githubNetwork({ releasePages = [], assetsByRelease = {}, override } = {
     const overridden = override?.(url, init);
     if (overridden) return overridden;
 
-    const releasePage = new RegExp(
-      String.raw`^${releasesApi.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)}(\d+)$`,
-    ).exec(url);
+    const releasePrefix = releasesApi.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+    const releasePage = new RegExp(String.raw`^${releasePrefix}(\d+)$`).exec(url);
     if (releasePage) {
       const index = Number(releasePage[1]) - 1;
       const page = releasePages[index];

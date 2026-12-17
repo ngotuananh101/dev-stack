@@ -194,13 +194,15 @@ function selectLinuxReleaseAsset(assets) {
 
 function githubReleaseUrl(release, repoPath, platform, exactMatcher) {
   const archive = `https://github.com/${repoPath}/archive/refs/tags/${release.tag_name}.zip`;
-  if (!(release.assets?.length > 0)) return archive;
-  if (exactMatcher) return release.assets.find(exactMatcher)?.browser_download_url;
-
-  let asset;
-  if (platform === "windows") asset = selectWindowsReleaseAsset(release.assets, repoPath);
-  if (platform === "linux") asset = selectLinuxReleaseAsset(release.assets);
-  return asset ? asset.browser_download_url : archive;
+  const { assets } = release;
+  if (assets?.length > 0) {
+    if (exactMatcher) return assets.find(exactMatcher)?.browser_download_url;
+    let asset;
+    if (platform === "windows") asset = selectWindowsReleaseAsset(assets, repoPath);
+    if (platform === "linux") asset = selectLinuxReleaseAsset(assets);
+    if (asset) return asset.browser_download_url;
+  }
+  return archive;
 }
 
 /**

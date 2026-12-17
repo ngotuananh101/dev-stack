@@ -14,10 +14,12 @@ for (const [platform, repo, names, expected] of [
   ["linux", "example/app", ["app-linux.txt", "app-x64.tar.xz"], "app-x64.tar.xz"],
   ["linux", "example/app", ["app-arm64.tar.gz"], "archive"],
   ["windows", "oven-sh/bun", [], "archive"],
+  ["windows", "oven-sh/bun", null, "archive"],
 ]) {
-  test(`${platform} release selection for ${repo} with ${names.join(", ") || "no assets"}`, async (t) => {
+  const assetsLabel = names == null ? "missing assets" : names.join(", ") || "an empty asset list";
+  test(`${platform} release selection for ${repo} with ${assetsLabel}`, async (t) => {
     const u = loadUpdater(async () => response([
-      { tag_name: "v1.2.3", assets: names.map(asset) },
+      { tag_name: "v1.2.3", assets: names?.map(asset) },
       { tag_name: "v1.3.0", prerelease: true, assets: [] },
     ]), fixtureDir(t));
     const fetchers = platform === "windows" ? u.fetchersWindows : u.fetchersLinux;
