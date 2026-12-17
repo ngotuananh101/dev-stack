@@ -139,17 +139,26 @@ void main() {
 
     test('Arch and Alpine get their own package manager', () {
       expect(
-        SslService.certutilInstallHint(osReleaseId: 'arch'),
-        contains('nss'),
+        SslService.certutilInstallHint(
+          osReleaseId: 'arch',
+          osReleaseIdLike: '',
+        ),
+        equals('sudo pacman -S nss'),
       );
       expect(
-        SslService.certutilInstallHint(osReleaseId: 'alpine'),
-        contains('nss-tools'),
+        SslService.certutilInstallHint(
+          osReleaseId: 'alpine',
+          osReleaseIdLike: '',
+        ),
+        equals('sudo apk add nss-tools'),
       );
     });
 
     test('an unknown distro keeps a distro-neutral wording', () {
-      final hint = SslService.certutilInstallHint(osReleaseId: 'exotic');
+      final hint = SslService.certutilInstallHint(
+        osReleaseId: 'exotic',
+        osReleaseIdLike: '',
+      );
       expect(hint, isNot(contains('apt install')));
       expect(hint, isNot(contains('libnss3-tools')));
     });
@@ -178,24 +187,39 @@ void main() {
     // apt-get, not apt: the app runs this non-interactively and apt's
     // "unstable CLI interface" warning is meant for humans.
     test('Debian family does not use the interactive apt front end', () {
-      final cmd = SslService.nssToolsPackageManager(osReleaseId: 'debian');
-      expect(cmd?.packageManager, isNot(equals('apt')));
+      final cmd = SslService.nssToolsPackageManager(
+        osReleaseId: 'debian',
+        osReleaseIdLike: '',
+      );
+      expect(cmd?.packageManager, equals('apt-get'));
     });
 
     test('Arch resolves to pacman', () {
-      final cmd = SslService.nssToolsPackageManager(osReleaseId: 'arch');
+      final cmd = SslService.nssToolsPackageManager(
+        osReleaseId: 'arch',
+        osReleaseIdLike: '',
+      );
       expect(cmd?.packageManager, equals('pacman'));
       expect(cmd?.packageName, equals('nss'));
     });
 
     test('Alpine resolves to apk', () {
-      final cmd = SslService.nssToolsPackageManager(osReleaseId: 'alpine');
+      final cmd = SslService.nssToolsPackageManager(
+        osReleaseId: 'alpine',
+        osReleaseIdLike: '',
+      );
       expect(cmd?.packageManager, equals('apk'));
       expect(cmd?.packageName, equals('nss-tools'));
     });
 
     test('an unknown distro has no automatic command', () {
-      expect(SslService.nssToolsPackageManager(osReleaseId: 'exotic'), isNull);
+      expect(
+        SslService.nssToolsPackageManager(
+          osReleaseId: 'exotic',
+          osReleaseIdLike: '',
+        ),
+        isNull,
+      );
     });
 
     test('the refresh command never prompts', () {
@@ -221,11 +245,9 @@ void main() {
 
     test('the install command never prompts', () {
       for (final manager in ['dnf', 'apt-get', 'pacman', 'apk', 'zypper']) {
-        final args = SslService.packageInstallArgs(
-          manager,
-          ['nss-tools'],
-          assumeYes: true,
-        );
+        final args = SslService.packageInstallArgs(manager, [
+          'nss-tools',
+        ], assumeYes: true);
         expect(args, contains('nss-tools'), reason: manager);
         // Each front end spells "do not ask me" differently, and apk asks
         // nothing at all, so the check is "some flag stops the prompt".
@@ -245,11 +267,10 @@ void main() {
     });
 
     test('the install command lists every package after the flag', () {
-      final args = SslService.packageInstallArgs(
-        'dnf',
-        ['openssl-devel', 'readline-devel'],
-        assumeYes: true,
-      );
+      final args = SslService.packageInstallArgs('dnf', [
+        'openssl-devel',
+        'readline-devel',
+      ], assumeYes: true);
       expect(
         args,
         equals(['install', '-y', 'openssl-devel', 'readline-devel']),
@@ -260,113 +281,103 @@ void main() {
   // These drive the real `openssl verify` the app runs, against bundles built
   // here, so a regression in the arguments shows up as a wrong answer rather
   // than as a mismatch with a hand-written argv.
-  group(
-    'root CA trust detection',
-    skip: _hasOpenssl ? false : 'openssl is not installed',
-    () {
-      late Directory tempDir;
+  group('root CA trust detection', skip: _hasOpenssl ? false : 'openssl is not installed', () {
+    late Directory tempDir;
 
-      setUp(() async {
-        tempDir = await Directory.systemTemp.createTemp('ponta_trust_test_');
-      });
+    setUp(() async {
+      tempDir = await Directory.systemTemp.createTemp('ponta_trust_test_');
+    });
 
-      tearDown(() async {
-        if (tempDir.existsSync()) await tempDir.delete(recursive: true);
-      });
+    tearDown(() async {
+      if (tempDir.existsSync()) await tempDir.delete(recursive: true);
+    });
 
-      test('a CA present in the bundle is trusted', () async {
-        final ca = await _generateCa(tempDir, 'installed');
-        final bundle = _writeBundle(tempDir, 'bundle', [ca]);
+    test('a CA present in the bundle is trusted', () async {
+      final ca = await _generateCa(tempDir, 'installed');
+      final bundle = _writeBundle(tempDir, 'bundle', [ca]);
 
-        final trusted = await SslService.isRootCaTrusted(
-          ca.path,
-          bundles: [bundle.path],
-        );
-
-        expect(
-          trusted,
-          isTrue,
-          reason:
-              'the root CA is a self-signed trust anchor and is present in '
-              'the bundle, which is what "installed" means',
-        );
-      });
-
-      test(
-        'a CA behind a same-subject decoy in the bundle is trusted',
-        () async {
-          // The production failure. mkcert's CA carries no Authority Key
-          // Identifier, and every elevated `mkcert -install` without CAROOT
-          // mints another CA under the same subject DN. OpenSSL then uses the
-          // first same-subject certificate as the issuer, so a bundle holding a
-          // stale CA before the live one made verification fail while the CA was
-          // installed and the site's certificates verified fine.
-          final stale = await _generateCa(tempDir, 'stale');
-          final live = await _generateCa(tempDir, 'live');
-          final bundle = _writeBundle(tempDir, 'bundle', [stale, live]);
-
-          final trusted = await SslService.isRootCaTrusted(
-            live.path,
-            bundles: [bundle.path],
-          );
-
-          expect(trusted, isTrue);
-        },
+      final trusted = await SslService.isRootCaTrusted(
+        ca.path,
+        bundles: [bundle.path],
       );
 
-      test('a CA absent from the bundle is not trusted', () async {
-        final installed = await _generateCa(tempDir, 'installed');
-        final other = await _generateCa(tempDir, 'other');
-        final bundle = _writeBundle(tempDir, 'bundle', [installed]);
+      expect(
+        trusted,
+        isTrue,
+        reason:
+            'the root CA is a self-signed trust anchor and is present in '
+            'the bundle, which is what "installed" means',
+      );
+    });
 
-        final trusted = await SslService.isRootCaTrusted(
-          other.path,
-          bundles: [bundle.path],
-        );
+    test('a CA behind a same-subject decoy in the bundle is trusted', () async {
+      // The production failure. mkcert's CA carries no Authority Key
+      // Identifier, and every elevated `mkcert -install` without CAROOT
+      // mints another CA under the same subject DN. OpenSSL then uses the
+      // first same-subject certificate as the issuer, so a bundle holding a
+      // stale CA before the live one made verification fail while the CA was
+      // installed and the site's certificates verified fine.
+      final stale = await _generateCa(tempDir, 'stale');
+      final live = await _generateCa(tempDir, 'live');
+      final bundle = _writeBundle(tempDir, 'bundle', [stale, live]);
 
-        expect(trusted, isFalse);
-      });
+      final trusted = await SslService.isRootCaTrusted(
+        live.path,
+        bundles: [bundle.path],
+      );
 
-      test('a same-subject CA with a different key is not trusted', () async {
-        // Matching on the subject DN alone would call the uninstalled CA
-        // trusted; the answer has to come from the key.
-        final installed = await _generateCa(tempDir, 'installed');
-        final impostor = await _generateCa(tempDir, 'impostor');
-        final bundle = _writeBundle(tempDir, 'bundle', [installed]);
+      expect(trusted, isTrue);
+    });
 
-        expect(
-          _subjectOf(impostor),
-          equals(_subjectOf(installed)),
-          reason: 'the two CAs must really share a subject for this to hold',
-        );
-        expect(
-          await SslService.isRootCaTrusted(
-            impostor.path,
-            bundles: [bundle.path],
-          ),
-          isFalse,
-        );
-      });
+    test('a CA absent from the bundle is not trusted', () async {
+      final installed = await _generateCa(tempDir, 'installed');
+      final other = await _generateCa(tempDir, 'other');
+      final bundle = _writeBundle(tempDir, 'bundle', [installed]);
 
-      test('missing bundles are skipped', () async {
-        final ca = await _generateCa(tempDir, 'installed');
-        final bundle = _writeBundle(tempDir, 'bundle', [ca]);
-        final missing = '${tempDir.path}/does-not-exist.pem';
+      final trusted = await SslService.isRootCaTrusted(
+        other.path,
+        bundles: [bundle.path],
+      );
 
-        expect(
-          await SslService.isRootCaTrusted(ca.path, bundles: [missing]),
-          isFalse,
-        );
-        expect(
-          await SslService.isRootCaTrusted(
-            ca.path,
-            bundles: [missing, bundle.path],
-          ),
-          isTrue,
-        );
-      });
-    },
-  );
+      expect(trusted, isFalse);
+    });
+
+    test('a same-subject CA with a different key is not trusted', () async {
+      // Matching on the subject DN alone would call the uninstalled CA
+      // trusted; the answer has to come from the key.
+      final installed = await _generateCa(tempDir, 'installed');
+      final impostor = await _generateCa(tempDir, 'impostor');
+      final bundle = _writeBundle(tempDir, 'bundle', [installed]);
+
+      expect(
+        _subjectOf(impostor),
+        equals(_subjectOf(installed)),
+        reason: 'the two CAs must really share a subject for this to hold',
+      );
+      expect(
+        await SslService.isRootCaTrusted(impostor.path, bundles: [bundle.path]),
+        isFalse,
+      );
+    });
+
+    test('missing bundles are skipped', () async {
+      final ca = await _generateCa(tempDir, 'installed');
+      final bundle = _writeBundle(tempDir, 'bundle', [ca]);
+      final missing = '${tempDir.path}/does-not-exist.pem';
+
+      expect(
+        await SslService.isRootCaTrusted(ca.path, bundles: [missing]),
+        isFalse,
+      );
+      expect(
+        await SslService.isRootCaTrusted(
+          ca.path,
+          bundles: [missing, bundle.path],
+        ),
+        isTrue,
+      );
+    });
+  });
 }
 
 String _subjectOf(File cert) {
