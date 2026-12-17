@@ -2,15 +2,12 @@ import 'dart:io';
 
 import 'package:dev_stack/core/config/app_config.dart';
 import 'package:dev_stack/core/services/log_service.dart';
-import 'package:dev_stack/core/services/ssl_bindings.dart';
+import 'package:dev_stack/core/services/ssl_service.dart';
 import 'package:dev_stack/core/services/ssl_preference.dart';
 import 'package:dev_stack/features/apps/data/app_installer_service.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-
-import '../../helpers/test_ref.dart';
 
 /// No certificate installed, so the config path stays the non-SSL one.
 final class _NoCertificate implements SslCertificatePreference {
@@ -33,17 +30,12 @@ Future<void> _reconfigure({
   required Future<bool> Function()? allowLanAccess,
   required void Function(String) logInfo,
 }) async {
-  // A real Ref over the SSL preference slot only: the webserver config path
-  // reads it, and no certificate is installed here.
-  final scope = ProviderContainer.test(
-    overrides: [
-      sslCertificatePreferenceProvider.overrideWithValue(_NoCertificate()),
-    ],
-  );
-  addTearDown(scope.dispose);
+  final ssl = SslService(_NoCertificate());
+  await ssl.start();
+  addTearDown(ssl.dispose);
   final service = AppInstallerService(
     LogService(logDir: p.join(AppConfig.dataDir, 'logs')),
-    testRef(scope),
+    readSslService: () => ssl,
     allowLanAccess: allowLanAccess,
   );
   final webserver = AppModel(
@@ -83,14 +75,17 @@ void main() {
     expect(nginxConf.readAsStringSync(), contains('0.0.0.0'));
   });
 
-  test('webserver config falls back to localhost when no reader is bound', () async {
-    await _reconfigure(allowLanAccess: null, logInfo: (_) {});
+  test(
+    'webserver config falls back to localhost when no reader is bound',
+    () async {
+      await _reconfigure(allowLanAccess: null, logInfo: (_) {});
 
-    final nginxConf = File(
-      p.join(AppConfig.appsDir, 'nginx', 'conf', 'nginx.conf'),
-    );
-    expect(nginxConf.readAsStringSync(), contains('127.0.0.1'));
-  });
+      final nginxConf = File(
+        p.join(AppConfig.appsDir, 'nginx', 'conf', 'nginx.conf'),
+      );
+      expect(nginxConf.readAsStringSync(), contains('127.0.0.1'));
+    },
+  );
 
   test('a failing webserver read propagates instead of guessing', () async {
     await expectLater(

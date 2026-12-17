@@ -8,10 +8,8 @@ import 'package:crypto/crypto.dart';
 import 'package:archive/archive.dart';
 import 'package:archive/archive_io.dart' show extractFileToDisk;
 import 'package:flutter/services.dart' show rootBundle;
-import 'package:flutter_riverpod/flutter_riverpod.dart' show Provider;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
-import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../domain/app_model.dart';
 import '../domain/app_installation.dart'
@@ -25,48 +23,12 @@ import '../../../core/config/caddy_config_builder.dart';
 import '../../../core/config/nginx_config_builder.dart';
 import '../../../core/config/apache_config_builder.dart';
 import '../../../core/config/webserver_bind_policy.dart';
-import '../../../core/services/ssl_bindings.dart';
+import '../../../core/services/ssl_service.dart';
 import '../../../core/services/path_service.dart';
 import '../../../core/services/linux_distro_resolver.dart';
 import 'php_runtime_bundle.dart';
 import 'runtime_bundle.dart';
 import 'runtime_sdk_config.dart';
-import 'apps_provider.dart';
-
-/// Re-exported so existing data-layer callers and installer tests keep importing
-/// the cancel/progress types from this module; the plain-Dart contract lives in
-/// `domain/app_installation.dart`.
-export '../domain/app_installation.dart'
-    show
-        InstallationCancelledException,
-        InstallationLogCallback,
-        InstallationProgressCallback;
-
-part 'app_installer_service.g.dart';
-
-/// The LAN-access reader composition binds for the installer.
-///
-/// The installer itself never imports the Settings feature: composition reads
-/// the Settings provider and passes this callback (see `appsOverrides`). The
-/// read stays lazy — only the webserver config sync and the PostgreSQL first
-/// run call it — so binding the installer does not touch the Settings store.
-final appInstallerLanAccessProvider =
-    Provider<Future<bool> Function()>((ref) {
-  throw StateError(
-    'appInstallerLanAccessProvider must be bound by the app composition '
-    '(appsOverrides).',
-  );
-});
-
-@Riverpod(keepAlive: true)
-AppInstallerService appInstallerService(Ref ref) {
-  final logger = ref.read(logServiceProvider);
-  return AppInstallerService(
-    logger,
-    ref,
-    allowLanAccess: ref.watch(appInstallerLanAccessProvider),
-  );
-}
 
 class ChecksumMismatchException implements Exception {
   final String message;
@@ -86,9 +48,11 @@ class ChecksumMismatchException implements Exception {
 
 class AppInstallerService {
   final LogService _logger;
-  final Ref _ref;
   static String get defaultBaseDir => AppConfig.appsDir;
   final Dio _dio;
+  final PathService Function() _readPathService;
+  final SslService Function() _readSslService;
+  final List<AppModel>? Function() _readApps;
 
   /// Reads whether LAN access is allowed, or null when the caller supplies no
   /// source (tests that never reach a webserver or PostgreSQL config).
@@ -98,12 +62,19 @@ class AppInstallerService {
   /// the webserver branch lets a failure propagate exactly as before.
   final Future<bool> Function()? _allowLanAccess;
 
+  /// Runtime readers are resolved only by the operations that need them.
+  /// Standalone callers that only inspect bundles need no PATH or SSL adapter.
   AppInstallerService(
-    this._logger,
-    this._ref, {
+    this._logger, {
     Dio? dio,
+    PathService Function()? readPathService,
+    SslService Function()? readSslService,
+    List<AppModel>? Function()? readApps,
     Future<bool> Function()? allowLanAccess,
-  }) : _dio =
+  }) : _readPathService = readPathService ?? _missingPathService,
+       _readSslService = readSslService ?? _missingSslService,
+       _readApps = readApps ?? _noApps,
+       _dio =
            dio ??
            Dio(
              BaseOptions(
@@ -115,6 +86,14 @@ class AppInstallerService {
        // initializing formal with the public parameter name.
        // ignore: prefer_initializing_formals
        _allowLanAccess = allowLanAccess;
+
+  static PathService _missingPathService() =>
+      throw StateError('PATH access requires a bound PathService.');
+
+  static SslService _missingSslService() =>
+      throw StateError('Webserver configuration requires a bound SslService.');
+
+  static List<AppModel>? _noApps() => null;
 
   static Future<String> calculateFileChecksum(File file) async {
     final stream = file.openRead();
@@ -855,7 +834,7 @@ class AppInstallerService {
     final config = RuntimeSdkConfig.forApp(appId, installPath);
     if (config == null) return;
 
-    final pathService = _ref.read(pathServiceProvider);
+    final pathService = _readPathService();
     for (final entry in config.envVars.entries) {
       await pathService.removeUserEnvVarValue(entry.key, entry.value);
       logInfo('Removed ${entry.key} from the environment.');
@@ -946,7 +925,7 @@ class AppInstallerService {
     // found.
     if (RuntimeSdkConfig.forApp(app.appId, installPath) != null) {
       onProgress?.call(0.97, 'Configuring ${app.name}...');
-      final pathService = _ref.read(pathServiceProvider);
+      final pathService = _readPathService();
       await configureSdkRuntime(
         appId: app.appId,
         installPath: installPath,
@@ -1738,7 +1717,7 @@ class AppInstallerService {
 
     final webRoot = AppConfig.webserverRoot.replaceAll('\\', '/');
 
-    final ssl = _ref.read(sslServiceProvider);
+    final ssl = _readSslService();
     final isSslInstalled = ssl.isInstalled;
     // Unlike the PostgreSQL branch, a failed read here propagates: a webserver
     // configured from a guessed LAN policy is worse than a failed install.
@@ -2078,7 +2057,7 @@ security:
   /// to the default PHP-FPM so https://localhost/*.php is served.
   int? _resolveDefaultPhpPort() {
     try {
-      final apps = _ref.read(appsProvider).value;
+      final apps = _readApps();
       if (apps == null) return null;
       final phpApps =
           apps.where((a) => a.isInstalled && a.groupName == 'php').toList()
@@ -2679,7 +2658,7 @@ security:
     if (Platform.isWindows) {
       logInfo('Configuring pyenv-win environment variables and PATH...');
 
-      final pathService = _ref.read(pathServiceProvider);
+      final pathService = _readPathService();
       final pyenvWinDir = p.join(installPath, 'pyenv-win');
 
       // Check if pyenv-win directory exists
@@ -2740,7 +2719,7 @@ security:
       }
     }
 
-    final pathService = _ref.read(pathServiceProvider);
+    final pathService = _readPathService();
     await ensureLinuxPermissions(installPath, logInfo: logInfo);
     await pathService.setUserEnvVar('PYENV_ROOT', installPath);
     await pathService.addRawPathToUserPath(p.join(installPath, 'bin'));
@@ -2758,7 +2737,7 @@ security:
     if (Platform.isWindows) {
       logInfo('Cleaning up pyenv-win environment variables and PATH...');
 
-      final pathService = _ref.read(pathServiceProvider);
+      final pathService = _readPathService();
       final pyenvWinDir = p.join(installPath, 'pyenv-win');
       final binDir = p.join(pyenvWinDir, 'bin');
       final shimsDir = p.join(pyenvWinDir, 'shims');
@@ -2777,7 +2756,7 @@ security:
     }
 
     logInfo('Cleaning up pyenv environment variables and PATH...');
-    final pathService = _ref.read(pathServiceProvider);
+    final pathService = _readPathService();
     await pathService.removeUserEnvVar('PYENV_ROOT');
     await pathService.removeRawPathFromUserPath(p.join(installPath, 'bin'));
     await pathService.removeRawPathFromUserPath(p.join(installPath, 'shims'));
@@ -2967,7 +2946,7 @@ security:
   }
 
   Future<void> _ensureComposerGlobalBinInPath(Function(String) logInfo) async {
-    final pathService = _ref.read(pathServiceProvider);
+    final pathService = _readPathService();
     await pathService.ensurePontaBinInPath();
 
     final composerBinPath = composerGlobalBinDir();

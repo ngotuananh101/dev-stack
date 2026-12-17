@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:dev_stack/core/config/app_config.dart';
 import 'package:dev_stack/core/services/log_service.dart';
 import 'package:dev_stack/features/apps/data/app_installer_service.dart';
-import '../../helpers/test_ref.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -12,7 +11,7 @@ void main() {
   late Directory tempDir;
 
   setUp(() {
-    installerService = AppInstallerService(LogService(), testRef());
+    installerService = AppInstallerService(LogService());
     tempDir = Directory.systemTemp.createTempSync('ponta_perm_test_');
     AppConfig.initialize(baseDir: tempDir.path);
   });

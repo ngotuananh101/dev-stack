@@ -1,7 +1,9 @@
 import 'dart:io';
+
 import 'package:dev_stack/features/apps/data/app_php_extensions_adapter.dart';
 import 'package:dev_stack/features/apps/data/php_settings_provider.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
+import 'package:dev_stack/features/apps/domain/php_extension.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -58,11 +60,7 @@ void main() {
     final adapter = AppPhpExtensionsAdapter(scope.read(_refProbe));
 
     final extensions = await adapter.getExtensions(app);
-    final note = await adapter.toggleExtension(
-      app,
-      extensions.single,
-      false,
-    );
+    final note = await adapter.toggleExtension(app, extensions.single, false);
 
     expect(settings.calls, ['get:php82', 'toggle:php82:curl:false']);
     expect(extensions.single.name, 'curl');

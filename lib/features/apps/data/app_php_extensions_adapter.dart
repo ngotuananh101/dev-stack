@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/app_model.dart';
 import '../domain/app_php_extensions.dart';
+import '../domain/php_extension.dart';
 import 'php_settings_provider.dart';
 
 /// Adapts the PHP settings notifier to the typed extension port.

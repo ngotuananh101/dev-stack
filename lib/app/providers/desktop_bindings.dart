@@ -10,11 +10,9 @@ import '../../core/database/app_database.dart';
 import '../../core/database/app_database_provider.dart';
 import '../../core/security/app_http_overrides.dart';
 import '../../core/services/log_service.dart';
-import '../../core/services/ssl_bindings.dart';
 import '../../core/services/ssl_service.dart';
 import '../../core/services/ssl_preference.dart';
 import '../../core/services/window_service.dart';
-import '../../features/apps/data/app_installer_service.dart';
 import '../../features/apps/domain/app_model.dart';
 import '../../features/apps/data/app_service_manager.dart';
 import '../../features/apps/data/apps_provider.dart';
@@ -35,6 +33,8 @@ import '../../features/sites/presentation/providers/sites_controller.dart';
 import '../../features/sites/presentation/providers/sites_dependencies.dart';
 import '../../features/supervisor/presentation/providers/supervisor_dependencies.dart';
 import '../../features/tunnels/presentation/providers/tunnels_dependencies.dart';
+import 'apps_bindings.dart';
+import 'ssl_bindings.dart';
 
 /// The root composition for the desktop lifecycle.
 ///
@@ -227,9 +227,11 @@ void initializeDesktopProfile(AppDatabase db) {
 /// the page projection, the SSL adapter and the migration all act on one
 /// instance. Returns [Override]s for the production root scope and for tests
 /// that mount a Settings consumer without the whole app.
-/// [sslActions] lets a test script the certificate actions without owning the
-/// real adapter; production leaves it null and uses the root `SslService`.
-List<Override> settingsOverrides({SslActions? sslActions}) => [
+/// Tests may supply a fake [sslPreference] or scripted [sslActions].
+List<Override> settingsOverrides({
+  SslActions? sslActions,
+  SslCertificatePreference? sslPreference,
+}) => [
   settingsSourceProvider.overrideWith((ref) => ref.watch(settingsProvider)),
   phpVersionsProvider.overrideWith((ref) {
     final apps = ref.watch(appsProvider).value ?? const <AppModel>[];
@@ -289,8 +291,11 @@ List<Override> settingsOverrides({SslActions? sslActions}) => [
   sslActionsProvider.overrideWith(
     (ref) => sslActions ?? sslActionsFor(ref.watch(sslServiceProvider)),
   ),
+  sslCertificateStatusProvider.overrideWith(
+    (ref) => ref.watch(sslRuntimeStatusProvider),
+  ),
   sslCertificatePreferenceProvider.overrideWith(
-    (ref) => _SettingsSslPreference(ref),
+    (ref) => sslPreference ?? _SettingsSslPreference(ref),
   ),
 ];
 

@@ -103,6 +103,144 @@ export 'package:dev_stack/shared/utils/log_tail_reader.dart';
     });
   });
 
+  group('System Diagnostics boundaries', () {
+    test('allows the public dialog, its controller, and startup wiring', () {
+      expect(
+        findForbiddenEdges({
+          'lib/features/settings/presentation/settings_page.dart': '''
+import '../../system/presentation/widgets/system_info_modal.dart';
+''',
+          'lib/features/system/presentation/widgets/system_info_modal.dart': '''
+import '../providers/system_info_controller.dart';
+import '../system_info_report.dart';
+''',
+          'lib/features/system/presentation/providers/system_info_controller.dart':
+              '''
+import 'system_info_dependencies.dart';
+''',
+          'lib/app/providers/system_bindings.dart': '''
+import '../../features/system/presentation/providers/system_info_dependencies.dart';
+import '../../features/system/data/desktop_system_probe.dart';
+import '../../core/database/app_database_provider.dart';
+''',
+        }),
+        isEmpty,
+      );
+    });
+
+    test('Settings cannot bypass the public dialog', () {
+      final edges = findForbiddenEdges({
+        'lib/features/settings/presentation/settings_page.dart': '''
+import '../../system/presentation/providers/system_info_dependencies.dart';
+import '../../system/presentation/providers/system_info_controller.dart';
+import '../../system/presentation/system_info_report.dart';
+import '../../system/data/desktop_system_probe.dart';
+''',
+        'lib/features/settings/presentation/widgets/system_info_modal.dart': '''
+import '../../../system/data/system_info_provider.dart';
+''',
+      });
+      expect(
+        edges.map((edge) => edge.target),
+        unorderedEquals([
+          'lib/features/system/presentation/providers/system_info_dependencies.dart',
+          'lib/features/system/presentation/providers/system_info_controller.dart',
+          'lib/features/system/presentation/system_info_report.dart',
+          'lib/features/system/data/desktop_system_probe.dart',
+          'lib/features/system/data/system_info_provider.dart',
+        ]),
+      );
+      expect(newViolations(edges, edges, strictFeatures: {'settings'}), edges);
+    });
+
+    test('Settings data and helpers cannot import System presentation', () {
+      final edges = findForbiddenEdges({
+        'lib/features/settings/data/settings_details.dart': '''
+import '../../system/presentation/system_info_report.dart';
+''',
+        'lib/features/settings/helpers/settings_details.dart': '''
+export '../../system/presentation/widgets/system_info_modal.dart';
+''',
+      });
+      expect(
+        edges.map((edge) => edge.target),
+        unorderedEquals([
+          'lib/features/system/presentation/system_info_report.dart',
+          'lib/features/system/presentation/widgets/system_info_modal.dart',
+        ]),
+      );
+    });
+
+    test('System helpers cannot import database implementation', () {
+      final edges = findForbiddenEdges({
+        'lib/features/system/helpers/db_bridge.dart': '''
+import 'package:dev_stack/core/database/app_database.dart';
+import 'package:sqlite3/sqlite3.dart';
+''',
+      });
+      expect(
+        edges.map((edge) => edge.target),
+        unorderedEquals([
+          'lib/core/database/app_database.dart',
+          'package:sqlite3/sqlite3.dart',
+        ]),
+      );
+    });
+
+    test('Diagnostics receives typed data instead of probing from UI', () {
+      final edges = findForbiddenEdges({
+        'lib/features/system/presentation/widgets/system_info_modal.dart': '''
+import '../providers/system_info_dependencies.dart';
+import '../../data/desktop_system_probe.dart';
+import 'package:dev_stack/core/database/app_database_provider.dart';
+import 'dart:io';
+import 'dart:ffi';
+import 'package:sqlite3/sqlite3.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+''',
+        'lib/features/system/presentation/providers/system_info_controller.dart':
+            '''
+export 'package:path_provider/path_provider.dart';
+''',
+        'lib/features/system/data/desktop_system_probe.dart': '''
+import '../../../core/database/app_database.dart';
+import 'package:sqlite3/sqlite3.dart';
+''',
+      });
+      expect(
+        edges.map((edge) => (edge.source.split('/').last, edge.target)),
+        unorderedEquals([
+          (
+            'system_info_modal.dart',
+            'lib/features/system/presentation/providers/system_info_dependencies.dart',
+          ),
+          (
+            'system_info_modal.dart',
+            'lib/features/system/data/desktop_system_probe.dart',
+          ),
+          (
+            'system_info_modal.dart',
+            'lib/core/database/app_database_provider.dart',
+          ),
+          ('system_info_modal.dart', 'dart:io'),
+          ('system_info_modal.dart', 'dart:ffi'),
+          ('system_info_modal.dart', 'package:sqlite3/sqlite3.dart'),
+          (
+            'system_info_modal.dart',
+            'package:package_info_plus/package_info_plus.dart',
+          ),
+          (
+            'system_info_controller.dart',
+            'package:path_provider/path_provider.dart',
+          ),
+          ('desktop_system_probe.dart', 'lib/core/database/app_database.dart'),
+          ('desktop_system_probe.dart', 'package:sqlite3/sqlite3.dart'),
+        ]),
+      );
+      expect(newViolations(edges, edges, strictFeatures: {'system'}), edges);
+    });
+  });
+
   group('findForbiddenEdges', () {
     test('rejects Flutter and dart:io imports from domain', () {
       final edges = findForbiddenEdges({
@@ -419,14 +557,85 @@ import 'package:dev_stack/features/example/data/store.dart';
       ]);
     });
 
-    test('allows public UI-to-UI composition across features', () {
+    test('allows public dialogs and neutral pagination across features', () {
       final edges = findForbiddenEdges({
-        'lib/features/sites/presentation/widgets/dialog.dart': '''
+        'lib/features/sites/presentation/widgets/site_tunnel_dialog.dart': '''
+import 'package:dev_stack/features/tunnels/presentation/widgets/create_tunnel_modal.dart';
 import 'package:dev_stack/features/tunnels/presentation/widgets/tunnel_qr_modal.dart';
+''',
+        'lib/features/databases/presentation/databases_page.dart': '''
+import '../../../shared/widgets/compact_pagination.dart';
 ''',
       });
 
       expect(edges, isEmpty);
+    });
+
+    test('rejects private cross-feature widgets, even through a re-export', () {
+      final edges = findForbiddenEdges({
+        'lib/features/databases/presentation/databases_page.dart': '''
+import '../../apps/presentation/widgets/compact_pagination.dart';
+''',
+        'lib/features/sites/presentation/widgets/site_tunnel_dialog.dart': '''
+export 'package:dev_stack/features/tunnels/presentation/widgets/tunnel_table.dart';
+''',
+        'lib/features/sites/data/dialog_bridge.dart': '''
+import 'package:dev_stack/features/tunnels/presentation/widgets/tunnel_qr_modal.dart';
+''',
+      });
+
+      expect(
+        edges.map((edge) => edge.target),
+        unorderedEquals([
+          'lib/features/apps/presentation/widgets/compact_pagination.dart',
+          'lib/features/tunnels/presentation/widgets/tunnel_table.dart',
+          'lib/features/tunnels/presentation/widgets/tunnel_qr_modal.dart',
+        ]),
+      );
+      expect(
+        edges.every((edge) => edge.rule == 'cross-feature-private'),
+        isTrue,
+      );
+    });
+
+    test('keeps runtime adapters free of Riverpod and owner lookups', () {
+      final edges = findForbiddenEdges({
+        'lib/core/services/path_service.dart': '''
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+''',
+        'lib/core/services/ssl_service.dart': '''
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+''',
+        'lib/features/apps/data/app_installer_service.dart': '''
+import 'package:riverpod/riverpod.dart';
+import 'apps_provider.dart';
+import '../../../core/services/path_service.dart';
+import '../../../core/services/ssl_service.dart';
+''',
+        'lib/features/settings/presentation/providers/settings_controller.dart':
+            '''
+import '../../../../core/services/ssl_service.dart';
+import '../../../../core/services/ssl_bindings.dart';
+import '../../../../core/services/ssl_preference.dart';
+''',
+        'lib/app/providers/apps_bindings.dart': '''
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../features/apps/data/apps_provider.dart';
+''',
+      });
+
+      expect(
+        edges.map((edge) => edge.target),
+        unorderedEquals([
+          'package:riverpod_annotation/riverpod_annotation.dart',
+          'package:flutter_riverpod/flutter_riverpod.dart',
+          'package:riverpod/riverpod.dart',
+          'lib/features/apps/data/apps_provider.dart',
+          'lib/core/services/ssl_service.dart',
+          'lib/core/services/ssl_bindings.dart',
+        ]),
+      );
+      expect(edges.every((edge) => edge.rule == 'provider-boundary'), isTrue);
     });
 
     test('rejects cross-feature data and core feature imports', () {
@@ -708,7 +917,6 @@ import '../domain/cron_job.dart';
         'lib/features/cron/presentation/widgets/cron_form_modal.dart': '''
 import 'package:dev_stack/features/cron/presentation/providers/cron_controller.dart';
 import 'package:dev_stack/core/services/directory_picker.dart';
-import 'package:dev_stack/features/sites/presentation/widgets/site_table.dart';
 ''',
         // Provider wiring is not UI: it may import the application layer and
         // the controller module.

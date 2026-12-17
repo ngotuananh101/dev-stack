@@ -1,6 +1,5 @@
+import 'package:dev_stack/app/providers/apps_bindings.dart';
 import 'package:dev_stack/core/services/log_service.dart';
-import 'package:dev_stack/core/services/path_service.dart';
-import 'package:dev_stack/features/apps/data/app_installer_service.dart';
 import 'package:dev_stack/features/apps/data/meilisearch_settings_provider.dart';
 import 'package:dev_stack/features/apps/data/rustfs_settings_provider.dart';
 import 'package:dev_stack/shared/providers/error_provider.dart';
@@ -60,7 +59,7 @@ void main() {
   });
 
   test('appInstallerServiceProvider stays alive', () async {
-    final container = ProviderContainer.test();
+    final container = ProviderContainer.test(overrides: appsOverrides());
     await expectKeptAlive(
       container,
       container.listen(appInstallerServiceProvider, (previous, next) {}),

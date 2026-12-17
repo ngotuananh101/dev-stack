@@ -14,7 +14,7 @@ import 'widgets/database_table.dart';
 import 'widgets/redis_explorer.dart';
 import 'providers/redis_controller.dart';
 
-import '../../apps/presentation/widgets/compact_pagination.dart';
+import '../../../shared/widgets/compact_pagination.dart';
 import '../../../shared/providers/navigation_provider.dart';
 import 'widgets/add_database_modal.dart';
 import 'widgets/add_redis_key_modal.dart';

@@ -1,9 +1,9 @@
 import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dev_stack/features/apps/data/app_installer_service.dart';
 import 'package:dev_stack/core/services/log_service.dart';
 import 'package:dev_stack/core/config/app_config.dart';
-import '../../helpers/test_ref.dart';
 
 void main() {
   late AppInstallerService installer;
@@ -12,7 +12,7 @@ void main() {
     AppConfig.initialize(
       baseDir: Directory.systemTemp.createTempSync('ponta_bin_test_').path,
     );
-    installer = AppInstallerService(LogService(), testRef());
+    installer = AppInstallerService(LogService());
   });
 
   test('refuses any path outside the apps directory', () async {

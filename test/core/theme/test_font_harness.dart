@@ -10,22 +10,22 @@ import 'package:material_ui/material_ui.dart';
 ///
 /// Call from setUpAll, not main or a widget test's fake-async zone: asset IO and
 /// FontLoader must finish before widgets render or the test zone goes away.
-Future<ThemeData> loadThemeWithTestFonts() async {
+Future<ThemeData> loadThemeWithTestFonts({bool includeMono = false}) async {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   // flutter_tester lives at bin/cache/artifacts/engine/<platform>/ inside the
   // SDK, so this works without a machine-specific path or FLUTTER_ROOT env var.
-  final sdkRoot = File(
-    Platform.resolvedExecutable,
-  ).uri.resolve('../../../../../');
+  final sdkRoot = File(Platform.resolvedExecutable).uri
+      .resolve('../../../../../');
   // Keep Flutter's deterministic square test glyphs, not real Inter metrics.
   final bytes = await File.fromUri(
     sdkRoot.resolve('packages/flutter_tools/static/Ahem.ttf'),
   ).readAsBytes();
   final fontData = ByteData.sublistView(bytes);
 
-  const fontAssets = <String>[
+  final fontAssets = <String>[
     'test-fonts/Inter-Regular.ttf',
     'test-fonts/Inter-Bold.ttf',
+    if (includeMono) 'test-fonts/JetBrainsMono-Regular.ttf',
   ];
   const codec = StandardMessageCodec();
   final manifest = <Object?, Object?>{
@@ -52,6 +52,7 @@ Future<ThemeData> loadThemeWithTestFonts() async {
   });
   try {
     final theme = AppTheme.darkTheme;
+    if (includeMono) GoogleFonts.jetBrainsMono();
     await GoogleFonts.pendingFonts();
     return theme;
   } finally {

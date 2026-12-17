@@ -368,6 +368,8 @@ const Map<String, String> _dependencySlots = {
   'lib/features/sites/presentation/providers/sites_dependencies.dart': 'sites',
   'lib/features/supervisor/presentation/providers/supervisor_dependencies.dart':
       'supervisor',
+  'lib/features/system/presentation/providers/system_info_dependencies.dart':
+      'system',
   'lib/features/tunnels/presentation/providers/tunnels_dependencies.dart':
       'tunnels',
 };
@@ -393,6 +395,8 @@ const Map<String, String> _presentationControllerModules = {
   'lib/features/sites/presentation/providers/sites_controller.dart': 'sites',
   'lib/features/supervisor/presentation/providers/supervisor_controller.dart':
       'supervisor',
+  'lib/features/system/presentation/providers/system_info_controller.dart':
+      'system',
   'lib/features/tunnels/presentation/providers/tunnels_controller.dart':
       'tunnels',
 };
@@ -451,6 +455,18 @@ String? _providerBoundaryRuleFor(String source, String target) {
   return 'provider-boundary';
 }
 
+const Map<String, String> _publicPresentationConsumers = {
+  'lib/features/system/presentation/widgets/system_info_modal.dart': 'settings',
+  'lib/features/tunnels/presentation/widgets/create_tunnel_modal.dart': 'sites',
+  'lib/features/tunnels/presentation/widgets/tunnel_qr_modal.dart': 'sites',
+};
+
+const Set<String> _runtimeAdapters = {
+  'lib/core/services/path_service.dart',
+  'lib/core/services/ssl_service.dart',
+  'lib/features/apps/data/app_installer_service.dart',
+};
+
 String? _ruleFor(String source, String target) {
   final from = _PathInfo.parse(source);
   final to = _PathInfo.parse(target);
@@ -466,6 +482,24 @@ String? _ruleFor(String source, String target) {
   // is a *source* exception only: it wires other layers, and no feature,
   // core, or shared file may import it back.
   final inwardToApp = to.isMain || to.isApp;
+
+  if (_runtimeAdapters.contains(source) &&
+      (target.startsWith('package:riverpod/') ||
+          target.startsWith('package:flutter_riverpod/') ||
+          target.startsWith('package:hooks_riverpod/') ||
+          target.startsWith('package:riverpod_annotation/'))) {
+    return 'provider-boundary';
+  }
+  if (source == 'lib/features/apps/data/app_installer_service.dart' &&
+      target == 'lib/features/apps/data/apps_provider.dart') {
+    return 'provider-boundary';
+  }
+  if (from.feature == 'settings' &&
+      from.layer == 'presentation' &&
+      (target == 'lib/core/services/ssl_service.dart' ||
+          target == 'lib/core/services/ssl_bindings.dart')) {
+    return 'provider-boundary';
+  }
 
   if (from.layer == 'domain' || from.layer == 'application') {
     if (target.startsWith('dart:')) {
@@ -494,7 +528,46 @@ String? _ruleFor(String source, String target) {
     return 'inner-to-outer';
   }
 
+  // Cross-feature UI composition is deliberate. All other presentation
+  // files are feature-private, including when a caller tries to re-export one.
+  if (from.isFeature &&
+      to.isFeature &&
+      from.feature != to.feature &&
+      to.layer == 'presentation') {
+    final isPublicDialog =
+        from.layer == 'presentation' &&
+        _publicPresentationConsumers[target] == from.feature;
+    if (!isPublicDialog) return 'cross-feature-private';
+  }
+
+  // Settings UI opens Diagnostics through its dialog, not its data or report
+  // model. Diagnostics keeps the rest of that surface private to Settings.
+  if (from.feature == 'settings' &&
+      to.feature == 'system' &&
+      from.layer == 'presentation' &&
+      to.layer != 'presentation') {
+    return 'cross-feature-private';
+  }
+
+  // Diagnostics receives a version callback, not a connection, regardless
+  // of where a System implementation or helper lives.
+  final isDatabaseDependency =
+      target.startsWith('lib/core/database/') ||
+      target.startsWith('package:sqlite3/');
+  if (from.feature == 'system' && isDatabaseDependency) {
+    return from.layer == 'presentation'
+        ? 'presentation-to-implementation'
+        : 'cross-feature-private';
+  }
+
   if (from.layer == 'presentation') {
+    if (from.feature == 'system' &&
+        (target == 'dart:io' ||
+            target == 'dart:ffi' ||
+            target.startsWith('package:package_info_plus/') ||
+            target.startsWith('package:path_provider/'))) {
+      return 'presentation-to-implementation';
+    }
     // Logs presentation uses typed ports, even inside provider wiring.
     if (from.feature == 'logs' &&
         (to.feature == 'apps' ||

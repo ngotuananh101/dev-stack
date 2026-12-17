@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dev_stack/features/system/data/system_info_provider.dart';
+import 'package:dev_stack/features/system/data/desktop_system_probe.dart';
 import 'package:dev_stack/features/system/domain/build_info.dart';
-import 'package:dev_stack/features/system/domain/system_info.dart';
 
 const _fullBuildInfo = {
   'BUILD_TIME': '2026-11-10T07:12:44Z',
@@ -72,11 +71,13 @@ void main() {
     });
   });
 
-  group('SystemInfoState.resolveAppPath', () {
+  group('DesktopSystemProbe.resolveAppPath', () {
     test('uses the directory holding the native executable', () {
       expect(
-        SystemInfoState.resolveAppPath(
+        DesktopSystemProbe.resolveAppPath(
           resolvedExecutable: '/opt/dev-stack/dev_stack',
+          appImage: '',
+          isWindows: false,
         ),
         '/opt/dev-stack',
       );
@@ -84,8 +85,9 @@ void main() {
 
     test('splits Windows paths with the Windows separator', () {
       expect(
-        SystemInfoState.resolveAppPath(
+        DesktopSystemProbe.resolveAppPath(
           resolvedExecutable: r'C:\Ponta\dev_stack.exe',
+          appImage: '',
           isWindows: true,
         ),
         r'C:\Ponta',
@@ -94,61 +96,13 @@ void main() {
 
     test('prefers the AppImage file over its ephemeral mount point', () {
       expect(
-        SystemInfoState.resolveAppPath(
+        DesktopSystemProbe.resolveAppPath(
           resolvedExecutable: '/tmp/.mount_DevStaXk9zQ/dev_stack',
-          appImage: '/home/anhnt/Apps/Ponta-DevStack.AppImage',
+          appImage: '/home/fixture/Apps/DevStack.AppImage',
+          isWindows: false,
         ),
-        '/home/anhnt/Apps',
+        '/home/fixture/Apps',
       );
-    });
-  });
-
-  group('SystemInfo.toFormattedString', () {
-    SystemInfo sample(BuildInfo buildInfo) => SystemInfo(
-      rawOutput: 'raw platform output',
-      buildInfo: buildInfo,
-      appVersion: '1.2.0+3',
-      frameworkVersion: buildInfo.frameworkLabel('Linux'),
-      dartVersion: '3.13.7',
-      databaseVersion: 'SQLite 3.50.0',
-      engineVersion: buildInfo.engineLabel,
-      appPath: '/opt/dev-stack',
-      userDataPath: '/home/anhnt/.ponta',
-      generatedAt: DateTime.utc(2026, 11, 10, 7, 30),
-    );
-
-    test('renders a packaged build with its timestamp and commit', () {
-      final text = sample(BuildInfo.fromValues(_fullBuildInfo))
-          .toFormattedString();
-
-      expect(text, contains('[BUILD]'));
-      expect(text, contains('Build Time          : 2026-11-10T07:12:44Z'));
-      expect(text, contains('Build SHA           : 0ca2be6 (main, clean)'));
-      expect(
-        text,
-        contains('Framework           : Flutter 3.47.9 (Linux) rev c197ca5199'),
-      );
-      expect(text, contains('Database            : SQLite 3.50.0'));
-      expect(
-        text,
-        contains(
-          'Engine              : Flutter Engine rev 89c39edfdf (2026-10-27)',
-        ),
-      );
-    });
-
-    test('renders a development build without pretending to have metadata', () {
-      final text = sample(BuildInfo.fromValues(const {})).toFormattedString();
-
-      expect(
-        text,
-        contains('Build Time          : not set (development build)'),
-      );
-      expect(
-        text,
-        contains('Build SHA           : not set (development build)'),
-      );
-      expect(text, isNot(contains('Chromium')));
     });
   });
 }

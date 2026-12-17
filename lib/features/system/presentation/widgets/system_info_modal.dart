@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:google_fonts/google_fonts.dart';
+
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_size.dart';
 import '../../../../shared/widgets/app_button.dart';
@@ -10,15 +11,15 @@ import '../../../../shared/widgets/app_icon_button.dart';
 import '../../../../shared/widgets/app_modal_header.dart';
 import '../../../../shared/utils/app_dialogs.dart';
 import '../../../../shared/utils/modal_sizing.dart';
-import '../../../system/data/system_info_provider.dart';
-import '../../../system/domain/system_info.dart';
+import '../providers/system_info_controller.dart';
+import '../system_info_report.dart';
 
 class SystemInfoModal extends ConsumerWidget {
   const SystemInfoModal({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final systemInfoAsync = ref.watch(systemInfoStateProvider);
+    final systemInfoAsync = ref.watch(systemInfoProvider);
     final dims = modalDimensions(context, ModalSize.xl);
 
     return Dialog(
@@ -45,7 +46,9 @@ class SystemInfoModal extends ConsumerWidget {
             _buildHeader(context, ref),
             Expanded(
               child: systemInfoAsync.when(
-                data: (info) => _buildTerminalView(context, info),
+                skipLoadingOnRefresh: false,
+                data: (info) =>
+                    _buildTerminalView(formatSystemInfoReport(info)),
                 loading: () => const Center(
                   child: CircularProgressIndicator(color: AppColors.accent),
                 ),
@@ -72,7 +75,7 @@ class SystemInfoModal extends ConsumerWidget {
       subtitle: 'Hardware, operating system, and runtime details',
       actions: [
         AppIconButton(
-          onPressed: () => ref.read(systemInfoStateProvider.notifier).refresh(),
+          onPressed: () => ref.read(refreshSystemInfoProvider)(),
           icon: LucideIcons.refreshCw,
           tooltip: 'Refresh',
           color: AppColors.textSecondary,
@@ -83,9 +86,7 @@ class SystemInfoModal extends ConsumerWidget {
     );
   }
 
-  Widget _buildTerminalView(BuildContext context, SystemInfo info) {
-    final formattedText = info.toFormattedString();
-
+  Widget _buildTerminalView(String formattedText) {
     return Container(
       margin: const EdgeInsets.all(16),
       padding: const EdgeInsets.all(16),
@@ -122,10 +123,12 @@ class SystemInfoModal extends ConsumerWidget {
           AppButton(
             label: 'Copy to Clipboard',
             onPressed: () {
-              final info = ref.read(systemInfoStateProvider).value;
+              final current = ref.read(systemInfoProvider);
+              if (current.isLoading || current.hasError) return;
+              final info = current.value;
               if (info != null) {
                 Clipboard.setData(
-                  ClipboardData(text: info.toFormattedString()),
+                  ClipboardData(text: formatSystemInfoReport(info)),
                 );
                 AppDialogs.showToast(
                   context,

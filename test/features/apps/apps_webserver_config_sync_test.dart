@@ -201,9 +201,7 @@ void main() {
             ...appsOverrides(logInfo: (_) {}),
             appsRepositoryProvider.overrideWith((ref) async => repository),
             appServiceManagerProvider.overrideWithValue(manager),
-            appInstallerServiceProvider.overrideWith(
-              (ref) => AppInstallerService(logger, ref),
-            ),
+            logServiceProvider.overrideWithValue(logger),
           ],
         );
         installer = container.read(appInstallerServiceProvider);
@@ -269,9 +267,7 @@ void main() {
               ...appsOverrides(logInfo: (_) {}),
               appsRepositoryProvider.overrideWith((ref) async => repository),
               appServiceManagerProvider.overrideWithValue(restartManager),
-              appInstallerServiceProvider.overrideWith(
-                (ref) => AppInstallerService(logger, ref),
-              ),
+              logServiceProvider.overrideWithValue(logger),
             ],
           );
           addTearDown(restartContainer.dispose);
@@ -458,9 +454,7 @@ void main() {
             ...appsOverrides(logInfo: (_) {}),
             appsRepositoryProvider.overrideWith((ref) async => repository),
             appServiceManagerProvider.overrideWithValue(failingManager),
-            appInstallerServiceProvider.overrideWith(
-              (ref) => AppInstallerService(logger, ref),
-            ),
+            logServiceProvider.overrideWithValue(logger),
           ],
         );
         addTearDown(failingContainer.dispose);
@@ -518,9 +512,7 @@ void main() {
         ...appsOverrides(logInfo: (_) {}),
         appsRepositoryProvider.overrideWith((ref) async => repository),
         appServiceManagerProvider.overrideWithValue(manager),
-        appInstallerServiceProvider.overrideWith(
-          (ref) => AppInstallerService(logger, ref),
-        ),
+        logServiceProvider.overrideWithValue(logger),
       ],
     );
     addTearDown(container.dispose);

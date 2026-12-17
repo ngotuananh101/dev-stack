@@ -1,4 +1,3 @@
-import 'package:dev_stack/core/services/ssl_bindings.dart';
 import 'package:dev_stack/features/apps/data/apps_provider.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
 import 'package:dev_stack/features/settings/data/settings_provider.dart';
@@ -71,20 +70,6 @@ SslActions _scriptedActions(_SslOutcome outcome) => SslActions(
   begin: outcome.begin,
 );
 
-/// Runtime status derived from the scripted actions in the same container, so
-/// a failure is an error frame and a success is a data frame.
-final class _ScriptedRuntime extends SslRuntimeStatusNotifier {
-  _ScriptedRuntime() : super(sslServiceProvider);
-
-  @override
-  AsyncValue<bool> build() {
-    final outcome = ref.watch(_sslOutcomeProvider);
-    return outcome.hasError
-        ? AsyncError(outcome.error!, outcome.stackTrace!)
-        : AsyncData(outcome.value ?? false);
-  }
-}
-
 void main() {
   setUp(() {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -112,7 +97,9 @@ void main() {
           sslActionsProvider.overrideWith(
             (ref) => _scriptedActions(ref.watch(_sslOutcomeProvider.notifier)),
           ),
-          sslRuntimeStatusProvider.overrideWith(_ScriptedRuntime.new),
+          sslCertificateStatusProvider.overrideWith(
+            (ref) => ref.watch(_sslOutcomeProvider),
+          ),
         ],
       );
       addTearDown(container.dispose);

@@ -1,6 +1,6 @@
 # Pragmatic Clean Architecture Refactor
 
-Status: approved on 2026-12-11. Phases 0–3b are implemented and verified locally on `refactor/clean-architecture-cron-pilot`, including the Sites–Tunnels presentation boundary. The checker is strict for Cron, Hosts, and Sites. Phases 4–9 are pending. Native desktop runtime and distribution checks are pending. Baseline: `main` at `58e28b0` (SQLite cutover). Scope: all Flutter desktop features and their shared application boundaries. This document does not authorize implementation, commits, pushes, or releases.
+Status: approved on 2026-12-11. Phases 0–9 are implemented and verified locally on `refactor/clean-architecture-cron-pilot`. The checker enforces strict rules for all ten features with zero legacy edges. Native Windows and Linux/Windows distribution acceptance remain pending. Baseline: `main` at `58e28b0` (SQLite cutover). Scope: all Flutter desktop features and their shared application boundaries. This document does not authorize implementation, commits, pushes, or releases.
 
 ## Objective and constraints
 
@@ -89,6 +89,13 @@ Use a read-only check over authored Dart sources, including new files in the wor
 - Splitting settings/site/app workflows may create cycles or duplicate writes; prefer app-owned coordinators, keep one unit of work, and preserve current transaction/notification boundaries.
 - Moving every mutable model or formatting function at once will make it harder to review. Introduce view snapshots only where they separate persistent data from runtime/UI state; keep compatibility until all consumers switch in the same slice.
 - Scope review to Flutter desktop and internal tests; do not refactor release automation or external builders except for verification wiring explicitly needed by an approved slice.
+
+## Final convergence verification
+
+Local verification on 2026-12-17 used Flutter 3.50.2 and Dart 3.14.2 with the existing locked dependencies. The focused suite passed 692 tests; the full Flutter suite passed 1,843 with zero failures. Both skipped the three opt-in SDK archive tests. Static analysis reported no issues, the Node asset suite passed all 66 tests, and the architecture checker reported zero legacy edges across ten strict features. Root SQLite smoke unit tests ran locally; the packaging workflow and dependencies were not changed.
+
+- **Native Windows (pending):** Run desktop lifecycle, login registration, User PATH, and Hosts parity checks on a disposable Windows runner or VM. The fake-runner tests do not establish native parity.
+- **Packaged SQLite (pending):** After separate dispatch authorization, run Linux and Windows Build Assets with `create_release` disabled. Verify the `--sqlite-smoke-test` exit status and `sqlite-smoke-ok` marker against a temporary profile. Do not launch normal startup or use host services as a substitute.
 
 ## Done means
 

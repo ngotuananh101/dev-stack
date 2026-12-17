@@ -8,13 +8,12 @@ import 'package:dev_stack/features/apps/data/app_installer_service.dart';
 import 'package:dev_stack/features/apps/data/app_service_manager.dart';
 import 'package:dev_stack/features/apps/data/apps_provider.dart';
 import 'package:dev_stack/features/apps/data/apps_repository.dart';
+import 'package:dev_stack/features/apps/domain/app_installation.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
 import 'package:dev_stack/shared/providers/error_provider.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import '../../helpers/test_ref.dart';
 
 /// Holds the repository future open until the test decides its outcome.
 ///
@@ -58,7 +57,7 @@ class _Repository implements AppsRepository {
 
 /// Records every installer effect the workflow could reach.
 class _RecordingInstaller extends AppInstallerService {
-  _RecordingInstaller() : super(LogService(), testRef());
+  _RecordingInstaller() : super(LogService());
 
   final List<String> installs = [];
   final List<String> deletions = [];
@@ -130,7 +129,8 @@ class _RecordingInstaller extends AppInstallerService {
 
 /// Records service effects without starting or stopping a real process.
 class _RecordingServices extends AppServiceManager {
-  _RecordingServices() : super(LogService(), runProcess: (exe, args) async => []);
+  _RecordingServices()
+    : super(LogService(), runProcess: (exe, args) async => []);
 
   final List<String> calls = [];
 
@@ -192,21 +192,22 @@ void main() {
       final directory = Directory(location);
       if (directory.existsSync()) directory.deleteSync(recursive: true);
     });
-    app = AppModel(
-      appId: 'php84',
-      name: 'PHP 8.4',
-      categories: const ['runtime'],
-      groupName: 'php',
-      versions: const ['1.0.0', '2.0.0'],
-      isInstalled: true,
-      installedVersion: '1.0.0',
-      isAddedToPath: false,
-    )
-      ..status = 'installed'
-      ..location = location
-      ..servicePid = 4321
-      ..execFile = 'php84'
-      ..cliFile = 'php84cli';
+    app =
+        AppModel(
+            appId: 'php84',
+            name: 'PHP 8.4',
+            categories: const ['runtime'],
+            groupName: 'php',
+            versions: const ['1.0.0', '2.0.0'],
+            isInstalled: true,
+            installedVersion: '1.0.0',
+            isAddedToPath: false,
+          )
+          ..status = 'installed'
+          ..location = location
+          ..servicePid = 4321
+          ..execFile = 'php84'
+          ..cliFile = 'php84cli';
     repository = _Repository([app]);
     installer = _RecordingInstaller();
     services = _RecordingServices();
@@ -278,23 +279,26 @@ void main() {
       expect(app.isInstalled, isFalse);
     });
 
-    test('an update waits for the repository before stopping the service', () async {
-      final container = build();
-      addTearDown(container.dispose);
-      final notifier = container.read(appsProvider.notifier);
+    test(
+      'an update waits for the repository before stopping the service',
+      () async {
+        final container = build();
+        addTearDown(container.dispose);
+        final notifier = container.read(appsProvider.notifier);
 
-      final operation = notifier.toggleInstallation(app, version: '2.0.0');
-      await settle();
+        final operation = notifier.toggleInstallation(app, version: '2.0.0');
+        await settle();
 
-      expect(gate.isPending, isTrue);
-      expectNoEffects(container);
+        expect(gate.isPending, isTrue);
+        expectNoEffects(container);
 
-      gate.fail(Exception('repository unavailable'));
-      await expectLater(operation, throwsA(isA<Exception>()));
-      await settle();
-      expectNoEffects(container);
-      expect(app.installedVersion, '1.0.0');
-    });
+        gate.fail(Exception('repository unavailable'));
+        await expectLater(operation, throwsA(isA<Exception>()));
+        await settle();
+        expectNoEffects(container);
+        expect(app.installedVersion, '1.0.0');
+      },
+    );
 
     test('direct uninstall waits before deleting files or metadata', () async {
       final container = build();
@@ -328,21 +332,25 @@ void main() {
       );
       await expectLater(notifier.uninstall(app), throwsA(same(error)));
       await settle();
-      expectNoEffects(container);    });
-
-    test('once the repository is ready the original handling continues', () async {
-      final container = build();
-      addTearDown(container.dispose);
-      gate.ready(repository);
-      final notifier = container.read(appsProvider.notifier);
-      await container.read(appsProvider.future);
-
-      await notifier.toggleInstallation(app, version: '2.0.0');
-
-      expect(installer.installs, ['php84@2.0.0']);
-      expect(repository.saved, ['php84']);
-      expect(app.installedVersion, '2.0.0');
-      expect(container.read(appErrorProvider), isNull);
+      expectNoEffects(container);
     });
+
+    test(
+      'once the repository is ready the original handling continues',
+      () async {
+        final container = build();
+        addTearDown(container.dispose);
+        gate.ready(repository);
+        final notifier = container.read(appsProvider.notifier);
+        await container.read(appsProvider.future);
+
+        await notifier.toggleInstallation(app, version: '2.0.0');
+
+        expect(installer.installs, ['php84@2.0.0']);
+        expect(repository.saved, ['php84']);
+        expect(app.installedVersion, '2.0.0');
+        expect(container.read(appErrorProvider), isNull);
+      },
+    );
   });
 }

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/theme/app_colors.dart';
 import '../domain/app_model.dart';
 import '../../../shared/providers/error_provider.dart';
@@ -7,7 +8,7 @@ import 'providers/apps_controller.dart';
 import 'widgets/marketplace_header.dart';
 import 'widgets/category_bar.dart';
 import 'widgets/compact_apps_table.dart';
-import 'widgets/compact_pagination.dart';
+import '../../../shared/widgets/compact_pagination.dart';
 import '../../../shared/utils/app_dialogs.dart';
 
 class AppsPage extends ConsumerStatefulWidget {
@@ -144,7 +145,9 @@ class _AppsPageState extends ConsumerState<AppsPage> {
                           }
                         },
                         onTogglePath: (app) async {
-                          await ref.read(appCatalogControllerProvider).togglePath(app);
+                          await ref
+                              .read(appCatalogControllerProvider)
+                              .togglePath(app);
 
                           if (!context.mounted) return;
                           final status = app.isAddedToPath
@@ -182,7 +185,9 @@ class _AppsPageState extends ConsumerState<AppsPage> {
                           );
                         },
                         onOpen: (app) async {
-                          await ref.read(appCatalogControllerProvider).openApp(app);
+                          await ref
+                              .read(appCatalogControllerProvider)
+                              .openApp(app);
                         },
                         onCancelInstall: (app) {
                           ref

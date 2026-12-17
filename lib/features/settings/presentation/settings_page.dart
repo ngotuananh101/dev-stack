@@ -11,8 +11,8 @@ import '../../../core/theme/app_text_size.dart';
 import '../../../shared/utils/app_dialogs.dart';
 import '../../../../core/services/ssl_preference.dart'
     show SslInstallProgress, InstallStatus;
+import '../../system/presentation/widgets/system_info_modal.dart';
 import 'providers/settings_controller.dart';
-import 'widgets/system_info_modal.dart';
 
 import 'package:dev_stack/shared/widgets/app_button.dart';
 

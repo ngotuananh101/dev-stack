@@ -5,11 +5,10 @@ import 'dart:typed_data';
 import 'package:dev_stack/core/config/app_config.dart';
 import 'package:dev_stack/core/services/log_service.dart';
 import 'package:dev_stack/features/apps/data/app_installer_service.dart';
+import 'package:dev_stack/features/apps/domain/app_installation.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import '../../helpers/test_ref.dart';
 
 /// A [HttpClientAdapter] whose response never completes on its own: the request
 /// only resolves once the caller cancels the [CancelToken] passed to Dio, at
@@ -46,7 +45,7 @@ void main() {
     AppConfig.initialize(
       baseDir: Directory.systemTemp.createTempSync('ponta_cancel_test_').path,
     );
-    installer = AppInstallerService(LogService(), testRef());
+    installer = AppInstallerService(LogService());
   });
 
   test(
@@ -54,7 +53,7 @@ void main() {
     () async {
       final adapter = _CancelAwareAdapter();
       final dio = Dio()..httpClientAdapter = adapter;
-      final service = AppInstallerService(LogService(), testRef(), dio: dio);
+      final service = AppInstallerService(LogService(), dio: dio);
 
       final app = AppModel(
         appId: 'testapp',

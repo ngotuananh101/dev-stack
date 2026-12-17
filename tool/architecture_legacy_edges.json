@@ -7,15 +7,9 @@
     "databases",
     "supervisor",
     "tunnels",
-    "logs"
+    "logs",
+    "system",
+    "settings"
   ],
-  "edges": [
-    {
-      "source": "lib/features/settings/presentation/widgets/system_info_modal.dart",
-      "target": "lib/features/system/data/system_info_provider.dart",
-      "rule": "presentation-to-implementation",
-      "owner": "system",
-      "phase": "8b"
-    }
-  ]
+  "edges": []
 }

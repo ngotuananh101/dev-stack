@@ -4,7 +4,7 @@ import 'package:path/path.dart' as p;
 
 import '../../core/database/app_database_provider.dart';
 import '../../core/services/log_service.dart';
-import '../../core/services/ssl_bindings.dart';
+import 'ssl_bindings.dart';
 import '../../features/apps/data/app_installer_service.dart';
 import '../../features/apps/data/apps_provider.dart';
 import '../../features/apps/domain/app_model.dart';

@@ -6,14 +6,11 @@ import 'package:dev_stack/core/config/app_config.dart';
 import 'package:dev_stack/core/services/log_service.dart';
 import 'package:dev_stack/features/apps/data/app_installer_service.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
-import 'package:dev_stack/features/settings/data/settings_provider.dart';
-import 'package:dev_stack/features/settings/domain/app_settings.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
 import '../../helpers/runtime_bundle_fixture.dart';
-import '../../helpers/test_ref.dart';
 
 /// Serves one pre-built archive for the builder bundle URL under test.
 class _BundleAdapter implements HttpClientAdapter {
@@ -101,7 +98,6 @@ void main() {
         );
       final service = AppInstallerService(
         LogService(),
-        testRef(),
         dio: dio,
         // The LAN reader is injected by composition in production; here it
         // scripts the same Settings value without touching the Settings store.
@@ -150,15 +146,10 @@ void main() {
           postgresqlBundleArchive(name),
           url,
         );
-      final container = createTestRefContainer(
-        settings: AppSettings()..allowLanAccess = true,
-      );
-      final settings = await container.read(settingsProvider.future);
       final service = AppInstallerService(
         LogService(),
-        testRef(container),
         dio: dio,
-        allowLanAccess: () async => settings.allowLanAccess,
+        allowLanAccess: () async => true,
       );
 
       final app = AppModel(

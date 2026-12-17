@@ -28,6 +28,31 @@ import '../../features/apps/domain/pyenv.dart';
 import '../../features/settings/data/settings_provider.dart';
 import '../../features/apps/presentation/providers/apps_controller.dart';
 import '../../features/apps/presentation/providers/apps_dependencies.dart';
+import 'ssl_bindings.dart';
+
+final pathServiceProvider = Provider<PathService>(
+  (ref) => PathService(ref.read(logServiceProvider)),
+  name: 'pathServiceProvider',
+);
+
+final appInstallerLanAccessProvider = Provider<Future<bool> Function()>((ref) {
+  throw StateError(
+    'appInstallerLanAccessProvider must be bound by the app composition '
+    '(appsOverrides).',
+  );
+});
+
+final appInstallerServiceProvider = Provider<AppInstallerService>((ref) {
+  return AppInstallerService(
+    ref.read(logServiceProvider),
+    readPathService: () => ref.read(pathServiceProvider),
+    readSslService: () => ref.read(sslServiceProvider),
+    // Read at config time so initial construction cannot re-enter Apps and
+    // later rewrites pick up the current owner snapshot.
+    readApps: () => ref.read(appsProvider).value,
+    allowLanAccess: ref.watch(appInstallerLanAccessProvider),
+  );
+}, name: 'appInstallerServiceProvider');
 
 /// Binds the Apps dependency slots to the existing infrastructure.
 ///
@@ -231,11 +256,8 @@ class _AppsCatalogOwner implements AppCatalogOwner {
   Future<void> openApp(AppModel app) => _apps.openApp(app);
 
   @override
-  Future<void> savePhpStartupSetting(
-    AppModel app,
-    String key,
-    String value,
-  ) => _apps.savePhpStartupSetting(app, key, value);
+  Future<void> savePhpStartupSetting(AppModel app, String key, String value) =>
+      _apps.savePhpStartupSetting(app, key, value);
 }
 
 /// Resolves a version lookup against the catalog the owner publishes.

@@ -12,8 +12,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
-import '../../helpers/test_ref.dart';
-
 class _Repository implements AppsRepository {
   final List<AppModel> apps;
   _Repository(this.apps);
@@ -77,7 +75,7 @@ void main() {
         ...appsOverrides(logInfo: (_) {}),
         appsRepositoryProvider.overrideWith((ref) async => repository),
         appInstallerServiceProvider.overrideWithValue(
-          AppInstallerService(LogService(), testRef()),
+          AppInstallerService(LogService()),
         ),
         appServiceManagerProvider.overrideWithValue(services),
       ],
@@ -127,17 +125,14 @@ void main() {
     );
   }
 
-  test(
-    'uninstall removes a managed directory even with stale catalog install metadata',
-    () async {
-      final install = Directory(p.join(root.path, 'apps/postgresql/16.0'))
-        ..createSync(recursive: true);
-      app.location = install.path;
-      await container.read(appsProvider.future);
-      await container.read(appsProvider.notifier).uninstall(app);
-      expect(repository.apps, isEmpty);
-      expect(app.isInstalled, isFalse);
-      expect(install.existsSync(), isFalse);
-    },
-  );
+  test('uninstall removes a managed directory even with stale catalog install metadata', () async {
+    final install = Directory(p.join(root.path, 'apps/postgresql/16.0'))
+      ..createSync(recursive: true);
+    app.location = install.path;
+    await container.read(appsProvider.future);
+    await container.read(appsProvider.notifier).uninstall(app);
+    expect(repository.apps, isEmpty);
+    expect(app.isInstalled, isFalse);
+    expect(install.existsSync(), isFalse);
+  });
 }

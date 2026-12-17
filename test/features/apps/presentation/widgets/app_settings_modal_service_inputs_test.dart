@@ -4,6 +4,7 @@ import 'package:dev_stack/features/apps/data/php_settings_provider.dart';
 import 'package:dev_stack/features/apps/data/app_php_extensions_adapter.dart';
 import 'package:dev_stack/features/apps/domain/app_editor_files.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
+import 'package:dev_stack/features/apps/domain/php_extension.dart';
 import 'package:dev_stack/features/apps/presentation/providers/apps_controller.dart';
 import 'package:dev_stack/features/apps/presentation/widgets/app_settings_modal.dart';
 import 'package:material_ui/material_ui.dart';

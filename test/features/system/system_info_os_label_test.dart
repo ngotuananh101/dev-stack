@@ -1,14 +1,15 @@
 // test/features/system/system_info_os_label_test.dart
 import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dev_stack/features/system/data/linux_system_probe.dart';
-import 'package:dev_stack/features/system/data/system_info_provider.dart';
+import 'package:dev_stack/features/system/data/desktop_system_probe.dart';
 
 void main() {
   group('collectPlatformInfo', () {
     test('labels Windows and requests systeminfo', () async {
       String? ran;
-      final r = await SystemInfoState.collectPlatformInfo(
+      final r = await DesktopSystemProbe.collectPlatformInfo(
         isWindows: true,
         run: (exe, args) async {
           ran = exe;
@@ -30,7 +31,7 @@ void main() {
         environment: const {},
       );
 
-      final r = await SystemInfoState.collectPlatformInfo(
+      final r = await DesktopSystemProbe.collectPlatformInfo(
         isWindows: false,
         linuxProbe: probe,
       );
@@ -43,7 +44,7 @@ void main() {
 
   group('collectRawOutput', () {
     test('Windows keeps the verbatim systeminfo dump', () async {
-      final raw = await SystemInfoState.collectRawOutput(
+      final raw = await DesktopSystemProbe.collectRawOutput(
         isWindows: true,
         run: (exe, args) async => ProcessResult(0, 0, 'Host Name: PONTA\n', ''),
       );
@@ -60,7 +61,7 @@ void main() {
         environment: const {},
       );
 
-      final raw = await SystemInfoState.collectRawOutput(
+      final raw = await DesktopSystemProbe.collectRawOutput(
         isWindows: false,
         linuxProbe: probe,
       );

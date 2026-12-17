@@ -7,13 +7,12 @@ import 'package:dev_stack/features/apps/data/app_installer_service.dart';
 import 'package:dev_stack/features/apps/data/app_service_manager.dart';
 import 'package:dev_stack/features/apps/data/apps_provider.dart';
 import 'package:dev_stack/features/apps/data/apps_repository.dart';
+import 'package:dev_stack/features/apps/domain/app_installation.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
 import 'package:dev_stack/shared/providers/error_provider.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import '../../helpers/test_ref.dart';
 
 /// In-memory repository so the notifier can load/save without a database.
 class _FakeRepository implements AppsRepository {
@@ -44,7 +43,7 @@ class _FakeRepository implements AppsRepository {
 /// provider, whose adapter bridges the shared cooperative token the owner's
 /// registry holds to the Dio token this installer receives.
 class _BlockingInstaller extends AppInstallerService {
-  _BlockingInstaller() : super(LogService(), testRef());
+  _BlockingInstaller() : super(LogService());
 
   final List<String> requestedVersions = [];
   final Completer<void> started = Completer<void>();
@@ -74,7 +73,7 @@ class _BlockingInstaller extends AppInstallerService {
 
 /// Completes instantly and records the last install path and version.
 class _SucceedingInstaller extends AppInstallerService {
-  _SucceedingInstaller() : super(LogService(), testRef());
+  _SucceedingInstaller() : super(LogService());
 
   final List<String> requestedVersions = [];
   bool synced = false;

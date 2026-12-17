@@ -12,8 +12,6 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
-import '../../helpers/test_ref.dart';
-
 class _ArchiveAdapter implements HttpClientAdapter {
   final List<int> bytes;
   _ArchiveAdapter(this.bytes);
@@ -40,7 +38,7 @@ void main() {
   setUp(() {
     root = Directory.systemTemp.createTempSync('compass_installer_');
     AppConfig.initialize(baseDir: root.path);
-    installer = AppInstallerService(LogService(), testRef());
+    installer = AppInstallerService(LogService());
   });
   tearDown(() {
     root.deleteSync(recursive: true);
@@ -95,7 +93,6 @@ void main() {
     );
     final service = AppInstallerService(
       LogService(),
-      testRef(),
       dio: Dio()..httpClientAdapter = _ArchiveAdapter(bytes),
     );
     final path = await service.install(app, '1.53.2');

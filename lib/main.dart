@@ -31,6 +31,7 @@ import 'app/providers/hosts_bindings.dart';
 import 'app/providers/logs_bindings.dart';
 import 'app/providers/sites_bindings.dart';
 import 'app/providers/supervisor_bindings.dart';
+import 'app/providers/system_bindings.dart';
 import 'app/providers/tunnels_bindings.dart';
 import 'features/apps/presentation/apps_page.dart';
 import 'features/apps/data/apps_provider.dart';
@@ -45,7 +46,7 @@ import 'features/cron/presentation/cron_page.dart';
 import 'features/cron/presentation/providers/cron_dependencies.dart';
 import 'features/supervisor/presentation/providers/supervisor_dependencies.dart';
 import 'shared/utils/app_dialogs.dart';
-import 'core/services/ssl_bindings.dart';
+import 'app/providers/ssl_bindings.dart';
 import 'core/services/ssl_preference.dart' show InstallStatus;
 import 'core/services/linux_desktop_service.dart';
 
@@ -192,6 +193,7 @@ class _DatabaseStartupState extends State<DatabaseStartup> {
             ...sitesOverrides(),
             ...tunnelsOverrides(),
             ...logsOverrides(),
+            ...systemOverrides(),
           ],
           child: Builder(builder: widget.ready),
         );

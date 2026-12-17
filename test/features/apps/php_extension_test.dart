@@ -1,4 +1,3 @@
-import 'package:dev_stack/features/apps/data/php_settings_provider.dart';
 import 'package:dev_stack/features/apps/domain/php_extension.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -49,18 +48,6 @@ void main() {
       expect(after.isEnabled, isTrue);
       expect(after.isInstalled, isTrue);
       expect(after.isZend, isFalse);
-    });
-
-    test('is reachable through the php_settings_provider re-export', () {
-      // The re-export is what keeps every existing import site compiling.
-      final ext = PhpExtension(
-        name: 'gd',
-        fileName: 'gd.so',
-        isEnabled: true,
-        isFoundInIni: true,
-        isZend: false,
-      );
-      expect(ext, isA<PhpExtension>());
     });
   });
 }

@@ -9,7 +9,6 @@ import 'package:dev_stack/features/databases/presentation/providers/database_run
 import 'package:dev_stack/core/services/log_service.dart';
 import 'package:dev_stack/core/services/path_service.dart';
 import 'package:dev_stack/core/theme/app_colors.dart';
-import 'package:dev_stack/features/apps/data/app_installer_service.dart';
 import 'package:dev_stack/features/apps/data/app_launcher.dart';
 import 'package:dev_stack/features/apps/data/app_service_manager.dart';
 import 'package:dev_stack/features/apps/data/apps_provider.dart';

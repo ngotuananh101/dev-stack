@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:dev_stack/core/config/app_config.dart';
 import 'package:dev_stack/core/services/log_service.dart';
 import 'package:dev_stack/features/apps/data/app_installer_service.dart';
-import '../../helpers/test_ref.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -17,7 +16,7 @@ void main() {
   setUp(() {
     tempRoot = Directory.systemTemp.createTempSync('ponta_datadir_test_');
     AppConfig.initialize(baseDir: tempRoot.path);
-    installer = AppInstallerService(LogService(), testRef());
+    installer = AppInstallerService(LogService());
     logs.clear();
     AppInstallerService.debugRenameFailure = null;
     AppInstallerService.debugCopyFailure = null;
@@ -223,9 +222,8 @@ void main() {
         reason: 'a half-copied datadir would be adopted as live data',
       );
       expect(
-        File(
-          p.join(AppConfig.dataDir, 'mysql-8.0.36', 'user_table.ibd'),
-        ).readAsStringSync(),
+        File(p.join(AppConfig.dataDir, 'mysql-8.0.36', 'user_table.ibd'))
+            .readAsStringSync(),
         'large database',
       );
     });
@@ -249,9 +247,9 @@ void main() {
         reason: 'the old major datadir must be left intact',
       );
       expect(
-        File(
-          p.join(AppConfig.dataDir, 'postgresql-15.17', 'PG_VERSION'),
-        ).readAsStringSync().trim(),
+        File(p.join(AppConfig.dataDir, 'postgresql-15.17', 'PG_VERSION'))
+            .readAsStringSync()
+            .trim(),
         '15',
       );
       expect(

@@ -14,7 +14,7 @@ import '../../domain/settings_gateway.dart';
 /// The slots name only domain/application contracts (plus the plain SSL value
 /// types core owns): no SQLite store, SSL adapter, filesystem or process runner
 /// appears here. Composition binds them (see
-/// `lib/app/providers/settings_bindings.dart`) once, over the same Settings
+/// `lib/app/providers/desktop_bindings.dart`) once, over the same Settings
 /// source and the same root database the rest of the app observes.
 ///
 /// Presentation pages and widgets must not import this module; they use
@@ -99,6 +99,15 @@ final lanWebserverRewriteProvider = Provider<LanWebserverRewrite>((ref) {
 final settingsLogProvider = Provider<SettingsLog>((ref) {
   throw StateError(
     'settingsLogProvider must be bound by the app composition '
+    '(settingsOverrides).',
+  );
+});
+
+/// The live certificate outcome, including failures that do not change the
+/// stored preference.
+final sslCertificateStatusProvider = Provider<AsyncValue<bool>>((ref) {
+  throw StateError(
+    'sslCertificateStatusProvider must be bound by the app composition '
     '(settingsOverrides).',
   );
 });

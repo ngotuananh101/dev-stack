@@ -2,19 +2,10 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:flutter/foundation.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'background_process.dart';
 import 'log_service.dart';
 import '../config/app_config.dart';
-
-part 'path_service.g.dart';
-
-@Riverpod(keepAlive: true)
-PathService pathService(Ref ref) {
-  final logger = ref.read(logServiceProvider);
-  return PathService(logger);
-}
 
 /// The neutral fields [PathService] reads to register or remove an app's CLI
 /// shims.
@@ -800,9 +791,7 @@ class PathService {
   /// cleanup/log policy below are unchanged.
   Future<void> addAppToPath(PathRegistrationRequest request) async {
     if (request.cliFilePath == null) {
-      _logger.error(
-        'Cannot add ${request.name} to PATH: cliFilePath is null',
-      );
+      _logger.error('Cannot add ${request.name} to PATH: cliFilePath is null');
       return;
     }
     final appId = request.appId;

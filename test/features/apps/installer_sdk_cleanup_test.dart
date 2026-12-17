@@ -13,8 +13,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
-import '../../helpers/test_ref.dart';
-
 /// Records the environment edits instead of touching the real user profile.
 class _RecordingPathService extends PathService {
   _RecordingPathService() : super(LogService());
@@ -53,8 +51,8 @@ class _Repository implements AppsRepository {
 /// real, so the per-app rules in [AppInstallerService.cleanupSdkRuntime] are
 /// the code under test rather than a copy of them.
 class _RecordingInstaller extends AppInstallerService {
-  _RecordingInstaller(ProviderContainer container)
-    : super(LogService(), testRef(container));
+  _RecordingInstaller(PathService paths)
+    : super(LogService(), readPathService: () => paths);
 
   final deleted = <(String, String)>[];
 
@@ -94,7 +92,6 @@ class _Services extends AppServiceManager {
 void main() {
   group('AppInstallerService.cleanupSdkRuntime', () {
     late Directory tempDir;
-    late ProviderContainer container;
     late _RecordingPathService paths;
     late List<String> logs;
 
@@ -102,18 +99,17 @@ void main() {
       tempDir = Directory.systemTemp.createTempSync('sdk_cleanup_test_');
       paths = _RecordingPathService();
       logs = [];
-      container = ProviderContainer.test(
-        overrides: [pathServiceProvider.overrideWithValue(paths)],
-      );
     });
 
     tearDown(() {
-      container.dispose();
       if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
     });
 
     Future<void> cleanup(String appId) {
-      final installer = AppInstallerService(LogService(), testRef(container));
+      final installer = AppInstallerService(
+        LogService(),
+        readPathService: () => paths,
+      );
       return installer.cleanupSdkRuntime(
         appId: appId,
         installPath: tempDir.path,
@@ -174,7 +170,7 @@ void main() {
           ...appsOverrides(logInfo: (_) {}),
           appsRepositoryProvider.overrideWith((ref) async => repository),
           appInstallerServiceProvider.overrideWith(
-            (ref) => installer = _RecordingInstaller(container),
+            (ref) => installer = _RecordingInstaller(paths),
           ),
           appServiceManagerProvider.overrideWithValue(_Services()),
           pathServiceProvider.overrideWithValue(paths),
@@ -216,28 +212,32 @@ void main() {
       expect(
         paths.removedVars,
         ['JAVA_HOME'],
-        reason: 'a JAVA_HOME left pointing at a deleted directory breaks Gradle',
+        reason:
+            'a JAVA_HOME left pointing at a deleted directory breaks Gradle',
       );
       expect(paths.removedDirs, [p.join(install.path, 'bin')]);
     });
 
-    test('uninstall leaves the environment of an app that wires nothing', () async {
-      final install = Directory(p.join(root.path, 'apps/php84/8.4.27'))
-        ..createSync(recursive: true);
-      final app = AppModel(
-        appId: 'php84',
-        name: 'PHP 8.4',
-        categories: ['runtime'],
-        isInstalled: true,
-        installedVersion: '8.4.27',
-        status: 'installed',
-      )..location = install.path;
+    test(
+      'uninstall leaves the environment of an app that wires nothing',
+      () async {
+        final install = Directory(p.join(root.path, 'apps/php84/8.4.27'))
+          ..createSync(recursive: true);
+        final app = AppModel(
+          appId: 'php84',
+          name: 'PHP 8.4',
+          categories: ['runtime'],
+          isInstalled: true,
+          installedVersion: '8.4.27',
+          status: 'installed',
+        )..location = install.path;
 
-      await uninstall(app);
+        await uninstall(app);
 
-      expect(paths.removedVars, isEmpty);
-      expect(paths.removedDirs, isEmpty);
-    });
+        expect(paths.removedVars, isEmpty);
+        expect(paths.removedDirs, isEmpty);
+      },
+    );
 
     test('a failed delete keeps the environment wired', () async {
       // Windows refuses to delete a directory whose binary is still running.

@@ -1,7 +1,8 @@
 import 'package:material_ui/material_ui.dart';
-import '../../../../core/theme/app_colors.dart';
-import '../../../../core/theme/app_text_size.dart';
-import '../../../../shared/widgets/app_icon_button.dart';
+
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_text_size.dart';
+import 'app_icon_button.dart';
 
 class CompactPagination extends StatelessWidget {
   final int currentPage;

@@ -4,7 +4,7 @@ import 'package:dev_stack/app/providers/hosts_bindings.dart';
 import 'package:dev_stack/app/providers/sites_bindings.dart';
 import 'package:dev_stack/core/database/app_database.dart';
 import 'package:dev_stack/core/database/app_database_provider.dart';
-import 'package:dev_stack/core/services/ssl_bindings.dart';
+import 'package:dev_stack/app/providers/ssl_bindings.dart';
 import 'package:dev_stack/core/services/ssl_preference.dart';
 import 'package:dev_stack/features/apps/data/apps_provider.dart';
 import 'package:dev_stack/features/sites/presentation/providers/sites_controller.dart';

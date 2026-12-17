@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:dev_stack/core/config/apache_config_builder.dart';
@@ -6,8 +7,8 @@ import 'package:dev_stack/core/config/app_config.dart';
 import 'package:dev_stack/core/services/log_service.dart';
 import 'package:dev_stack/features/apps/data/app_installer_service.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
+
 import '../../helpers/runtime_bundle_fixture.dart';
-import '../../helpers/test_ref.dart';
 
 RegExp _apacheGlobToRegExp(String glob) {
   var pattern = glob;
@@ -43,7 +44,7 @@ void main() {
   setUp(() {
     tempBaseDir = Directory.systemTemp.createTempSync('ponta_isolated_test_');
     AppConfig.initialize(baseDir: tempBaseDir.path);
-    installer = AppInstallerService(LogService(), testRef());
+    installer = AppInstallerService(LogService());
   });
 
   tearDown(() {
@@ -102,136 +103,120 @@ void main() {
       },
     );
 
-    test(
-      'generates isolated apache _httpd.conf from bundle with [a-zA-Z0-9]*.conf and mod_unixd',
-      () async {
-        final bundleDir = createApacheBundleFixture(tempBaseDir);
-        final app = AppModel(
-          appId: 'apache',
-          name: 'Apache',
-          categories: ['webserver'],
-          groupName: 'webserver',
-        );
+    test('generates isolated apache _httpd.conf from bundle with [a-zA-Z0-9]*.conf and mod_unixd', () async {
+      final bundleDir = createApacheBundleFixture(tempBaseDir);
+      final app = AppModel(
+        appId: 'apache',
+        name: 'Apache',
+        categories: ['webserver'],
+        groupName: 'webserver',
+      );
 
-        await installer.configureApacheBundle(app, bundleDir.path, (msg) {});
-        final confFile = File(
-          p.join(
-            AppConfig.vhostsDir,
-            'apache',
-            ApacheConfigBuilder.mainConfigFileName,
-          ),
-        );
-        expect(confFile.existsSync(), isTrue);
+      await installer.configureApacheBundle(app, bundleDir.path, (msg) {});
+      final confFile = File(
+        p.join(
+          AppConfig.vhostsDir,
+          'apache',
+          ApacheConfigBuilder.mainConfigFileName,
+        ),
+      );
+      expect(confFile.existsSync(), isTrue);
 
-        final oldConfFile = File(
-          p.join(AppConfig.vhostsDir, 'apache', 'httpd.conf'),
-        );
-        expect(oldConfFile.existsSync(), isFalse);
+      final oldConfFile = File(
+        p.join(AppConfig.vhostsDir, 'apache', 'httpd.conf'),
+      );
+      expect(oldConfFile.existsSync(), isFalse);
 
-        final content = confFile.readAsStringSync();
-        expect(
-          content,
-          contains(
-            'IncludeOptional "${p.join(AppConfig.vhostsDir, 'apache', ApacheConfigBuilder.vhostsGlobPattern).replaceAll('\\', '/')}"',
-          ),
-        );
-        expect(
-          content,
-          contains('LoadModule unixd_module modules/mod_unixd.so'),
-        );
-      },
-    );
+      final content = confFile.readAsStringSync();
+      expect(
+        content,
+        contains(
+          'IncludeOptional "${p.join(AppConfig.vhostsDir, 'apache', ApacheConfigBuilder.vhostsGlobPattern).replaceAll('\\', '/')}"',
+        ),
+      );
+      expect(content, contains('LoadModule unixd_module modules/mod_unixd.so'));
+    });
 
-    test(
-      'IncludeOptional glob matches hello.test.conf alongside main config while excluding _httpd.conf',
-      () async {
-        final bundleDir = createApacheBundleFixture(tempBaseDir);
-        final app = AppModel(
-          appId: 'apache',
-          name: 'Apache',
-          categories: ['webserver'],
-          groupName: 'webserver',
-        );
+    test('IncludeOptional glob matches hello.test.conf alongside main config while excluding _httpd.conf', () async {
+      final bundleDir = createApacheBundleFixture(tempBaseDir);
+      final app = AppModel(
+        appId: 'apache',
+        name: 'Apache',
+        categories: ['webserver'],
+        groupName: 'webserver',
+      );
 
-        await installer.configureApacheBundle(app, bundleDir.path, (msg) {});
-        final confFile = File(
-          p.join(
-            AppConfig.vhostsDir,
-            'apache',
-            ApacheConfigBuilder.mainConfigFileName,
-          ),
-        );
-        expect(confFile.existsSync(), isTrue);
+      await installer.configureApacheBundle(app, bundleDir.path, (msg) {});
+      final confFile = File(
+        p.join(
+          AppConfig.vhostsDir,
+          'apache',
+          ApacheConfigBuilder.mainConfigFileName,
+        ),
+      );
+      expect(confFile.existsSync(), isTrue);
 
-        final helloConf = File(
-          p.join(AppConfig.vhostsDir, 'apache', 'hello.test.conf'),
-        )..writeAsStringSync('# hello.test vhost');
-        expect(helloConf.existsSync(), isTrue);
+      final helloConf = File(
+        p.join(AppConfig.vhostsDir, 'apache', 'hello.test.conf'),
+      )..writeAsStringSync('# hello.test vhost');
+      expect(helloConf.existsSync(), isTrue);
 
-        final content = confFile.readAsStringSync();
-        final match = RegExp(
-          r'IncludeOptional\s+"([^"]+)"',
-        ).firstMatch(content);
-        expect(match, isNotNull);
-        final globPath = match!.group(1)!;
-        final globFileName = p.posix.basename(globPath);
+      final content = confFile.readAsStringSync();
+      final match = RegExp(r'IncludeOptional\s+"([^"]+)"').firstMatch(content);
+      expect(match, isNotNull);
+      final globPath = match!.group(1)!;
+      final globFileName = p.posix.basename(globPath);
 
-        final regex = _apacheGlobToRegExp(globFileName);
+      final regex = _apacheGlobToRegExp(globFileName);
 
-        // Must match hello.test.conf
-        expect(
-          regex.hasMatch(p.basename(helloConf.path)),
-          isTrue,
-          reason:
-              'Sites starting with "h" must not be excluded by the include glob',
-        );
-        // Must NOT match _httpd.conf
-        expect(
-          regex.hasMatch(p.basename(confFile.path)),
-          isFalse,
-          reason: 'The main config file must not match its own include glob',
-        );
-      },
-    );
+      // Must match hello.test.conf
+      expect(
+        regex.hasMatch(p.basename(helloConf.path)),
+        isTrue,
+        reason:
+            'Sites starting with "h" must not be excluded by the include glob',
+      );
+      // Must NOT match _httpd.conf
+      expect(
+        regex.hasMatch(p.basename(confFile.path)),
+        isFalse,
+        reason: 'The main config file must not match its own include glob',
+      );
+    });
 
-    test(
-      'initializes isolated postgresql cluster with initdb and 0700 permissions',
-      () async {
-        final app = AppModel(
-          appId: 'postgresql',
-          name: 'PostgreSQL',
-          categories: ['database'],
-          groupName: 'database',
-        );
+    test('initializes isolated postgresql cluster with initdb and 0700 permissions', () async {
+      final app = AppModel(
+        appId: 'postgresql',
+        name: 'PostgreSQL',
+        categories: ['database'],
+        groupName: 'database',
+      );
 
-        var initdbRan = false;
-        final fakeInitdb = File(p.join(tempBaseDir.path, 'initdb'))
-          ..createSync();
+      var initdbRan = false;
+      final fakeInitdb = File(p.join(tempBaseDir.path, 'initdb'))..createSync();
 
-        await installer.configureIsolatedPostgresql(
-          app,
-          '16',
-          fakeInitdb.path,
-          (msg) {},
-          runProcess: (exec, args) async {
-            if (exec == fakeInitdb.path && args.contains('-D')) {
-              initdbRan = true;
-              // Create dummy postgresql.conf to test post-configuration
-              final targetDir = args[args.indexOf('-D') + 1];
-              File(
-                p.join(targetDir, 'postgresql.conf'),
-              ).createSync(recursive: true);
-              return ProcessResult(1, 0, 'ok', '');
-            }
-            return ProcessResult(2, 0, '', '');
-          },
-        );
+      await installer.configureIsolatedPostgresql(
+        app,
+        '16',
+        fakeInitdb.path,
+        (msg) {},
+        runProcess: (exec, args) async {
+          if (exec == fakeInitdb.path && args.contains('-D')) {
+            initdbRan = true;
+            // Create dummy postgresql.conf to test post-configuration
+            final targetDir = args[args.indexOf('-D') + 1];
+            File(p.join(targetDir, 'postgresql.conf'))
+                .createSync(recursive: true);
+            return ProcessResult(1, 0, 'ok', '');
+          }
+          return ProcessResult(2, 0, '', '');
+        },
+      );
 
-        expect(initdbRan, isTrue);
-        final dataDir = Directory(p.join(AppConfig.dataDir, 'postgresql-16'));
-        expect(dataDir.existsSync(), isTrue);
-      },
-    );
+      expect(initdbRan, isTrue);
+      final dataDir = Directory(p.join(AppConfig.dataDir, 'postgresql-16'));
+      expect(dataDir.existsSync(), isTrue);
+    });
 
     test(
       'configures unix_socket_directories = /tmp on Linux during init',
@@ -274,66 +259,63 @@ void main() {
       },
     );
 
-    test(
-      'binds listen_addresses to * and opens pg_hba.conf when allowLanAccess is true',
-      () async {
-        final app = AppModel(
-          appId: 'postgresql',
-          name: 'PostgreSQL',
-          categories: ['database'],
-          groupName: 'database',
-        );
+    test('binds listen_addresses to * and opens pg_hba.conf when allowLanAccess is true', () async {
+      final app = AppModel(
+        appId: 'postgresql',
+        name: 'PostgreSQL',
+        categories: ['database'],
+        groupName: 'database',
+      );
 
-        final fakeInitdb = File(p.join(tempBaseDir.path, 'initdb3'))
-          ..createSync();
+      final fakeInitdb = File(p.join(tempBaseDir.path, 'initdb3'))
+        ..createSync();
 
-        await installer.configureIsolatedPostgresql(
-          app,
-          '18',
-          fakeInitdb.path,
-          (msg) {},
-          isLinux: true,
-          allowLanAccess: true,
-          runProcess: (exec, args) async {
-            if (exec == fakeInitdb.path && args.contains('-D')) {
-              final targetDir = args[args.indexOf('-D') + 1];
-              writeRealisticPostgresqlCluster(targetDir);
-              return ProcessResult(1, 0, 'ok', '');
-            }
-            return ProcessResult(2, 0, '', '');
-          },
-        );
+      await installer.configureIsolatedPostgresql(
+        app,
+        '18',
+        fakeInitdb.path,
+        (msg) {},
+        isLinux: true,
+        allowLanAccess: true,
+        runProcess: (exec, args) async {
+          if (exec == fakeInitdb.path && args.contains('-D')) {
+            final targetDir = args[args.indexOf('-D') + 1];
+            writeRealisticPostgresqlCluster(targetDir);
+            return ProcessResult(1, 0, 'ok', '');
+          }
+          return ProcessResult(2, 0, '', '');
+        },
+      );
 
-        final confFile = File(
-          p.join(AppConfig.dataDir, 'postgresql-18', 'postgresql.conf'),
-        );
-        expect(confFile.existsSync(), isTrue);
-        final content = confFile.readAsStringSync();
-        expect(content, contains("listen_addresses = '*'"));
+      final confFile = File(
+        p.join(AppConfig.dataDir, 'postgresql-18', 'postgresql.conf'),
+      );
+      expect(confFile.existsSync(), isTrue);
+      final content = confFile.readAsStringSync();
+      expect(content, contains("listen_addresses = '*'"));
 
-        final hbaFile = File(
-          p.join(AppConfig.dataDir, 'postgresql-18', 'pg_hba.conf'),
-        );
-        expect(hbaFile.existsSync(), isTrue);
-        final hba = hbaFile.readAsStringSync();
-        expect(hba, contains('0.0.0.0/0'));
-        expect(hba, contains('::/0'));
-        expect(
-          hba,
-          contains(
-            'host    all             all             0.0.0.0/0               scram-sha-256',
-          ),
-        );
-        expect(
-          hba,
-          contains(
-            'host    all             all             ::/0                    scram-sha-256',
-          ),
-        );
-        // initdb's own localhost-only lines must be preserved.
-        expect(hba, contains('127.0.0.1/32'));
-      },
-    );
+      final hbaFile = File(
+        p.join(AppConfig.dataDir, 'postgresql-18', 'pg_hba.conf'),
+      );
+      expect(hbaFile.existsSync(), isTrue);
+      final hba = hbaFile.readAsStringSync();
+      expect(hba, contains('0.0.0.0/0'));
+      expect(hba, contains('::/0'));
+      expect(
+        hba,
+        contains(
+          'host    all             all             0.0.0.0/0               scram-sha-256',
+        ),
+      );
+      expect(
+        hba,
+        contains(
+          'host    all             all             ::/0                    scram-sha-256',
+        ),
+      );
+      // initdb's own localhost-only lines must be preserved.
+      expect(hba, contains('127.0.0.1/32'));
+    });
 
     test('does not touch pg_hba.conf when allowLanAccess is false', () async {
       final app = AppModel(
@@ -400,8 +382,7 @@ void main() {
               final targetDir = args[args.indexOf('-D') + 1];
               writeRealisticPostgresqlCluster(
                 targetDir,
-                hbaSuffix:
-                    'host    all             all             0.0.0.0/0               scram-sha-256\n',
+                hbaSuffix: 'host    all             all             0.0.0.0/0               scram-sha-256\n',
               );
               return ProcessResult(1, 0, 'ok', '');
             }
@@ -421,58 +402,55 @@ void main() {
       },
     );
 
-    test(
-      'throws a message naming the path when initdb is missing and leaves no temp dir',
-      () async {
-        final app = AppModel(
-          appId: 'postgresql',
-          name: 'PostgreSQL',
-          categories: ['database'],
-          groupName: 'database',
-        );
+    test('throws a message naming the path when initdb is missing and leaves no temp dir', () async {
+      final app = AppModel(
+        appId: 'postgresql',
+        name: 'PostgreSQL',
+        categories: ['database'],
+        groupName: 'database',
+      );
 
-        final missingInitdb = p.join(tempBaseDir.path, 'no-such-bin', 'initdb');
+      final missingInitdb = p.join(tempBaseDir.path, 'no-such-bin', 'initdb');
 
-        final existingTempDirs = Directory.systemTemp
-            .listSync()
-            .whereType<Directory>()
-            .map((d) => d.path)
-            .where((name) => p.basename(name).startsWith('ponta-pg-pw-'))
-            .toSet();
+      final existingTempDirs = Directory.systemTemp
+          .listSync()
+          .whereType<Directory>()
+          .map((d) => d.path)
+          .where((name) => p.basename(name).startsWith('ponta-pg-pw-'))
+          .toSet();
 
-        var initdbInvoked = false;
-        await expectLater(
-          installer.configureIsolatedPostgresql(
-            app,
-            '23',
-            missingInitdb,
-            (msg) {},
-            isLinux: true,
-            runProcess: (exec, args) async {
-              if (exec == missingInitdb) initdbInvoked = true;
-              return ProcessResult(1, 0, '', '');
-            },
+      var initdbInvoked = false;
+      await expectLater(
+        installer.configureIsolatedPostgresql(
+          app,
+          '23',
+          missingInitdb,
+          (msg) {},
+          isLinux: true,
+          runProcess: (exec, args) async {
+            if (exec == missingInitdb) initdbInvoked = true;
+            return ProcessResult(1, 0, '', '');
+          },
+        ),
+        throwsA(
+          isA<Exception>().having(
+            (e) => e.toString(),
+            'message',
+            allOf(contains('initdb not found at'), contains(missingInitdb)),
           ),
-          throwsA(
-            isA<Exception>().having(
-              (e) => e.toString(),
-              'message',
-              allOf(contains('initdb not found at'), contains(missingInitdb)),
-            ),
-          ),
-        );
+        ),
+      );
 
-        expect(initdbInvoked, isFalse);
+      expect(initdbInvoked, isFalse);
 
-        final remainingTempDirs = Directory.systemTemp
-            .listSync()
-            .whereType<Directory>()
-            .map((d) => d.path)
-            .where((name) => p.basename(name).startsWith('ponta-pg-pw-'))
-            .toSet();
-        expect(remainingTempDirs.difference(existingTempDirs), isEmpty);
-      },
-    );
+      final remainingTempDirs = Directory.systemTemp
+          .listSync()
+          .whereType<Directory>()
+          .map((d) => d.path)
+          .where((name) => p.basename(name).startsWith('ponta-pg-pw-'))
+          .toSet();
+      expect(remainingTempDirs.difference(existingTempDirs), isEmpty);
+    });
 
     test('throws when the Apache bundle conf/httpd.conf is absent', () async {
       final bundleDir = Directory(p.join(tempBaseDir.path, 'broken apache'))

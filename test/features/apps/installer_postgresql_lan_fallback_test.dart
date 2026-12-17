@@ -4,15 +4,12 @@ import 'package:dev_stack/features/apps/data/app_installer_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
-import '../../helpers/test_ref.dart';
-
 void main() {
   final logs = <String>[];
 
   AppInstallerService service(Future<bool> Function()? reader) =>
       AppInstallerService(
         LogService(logDir: p.join(AppConfig.dataDir, 'logs')),
-        testRef(),
         allowLanAccess: reader,
       );
 
@@ -34,9 +31,8 @@ void main() {
   });
 
   test('a successful read is used verbatim', () async {
-    final resolved = await service(
-      () async => true,
-    ).resolvePostgresqlLanAccess(logs.add);
+    final resolved = await service(() async => true)
+        .resolvePostgresqlLanAccess(logs.add);
 
     expect(resolved, isTrue);
     expect(logs, isEmpty);

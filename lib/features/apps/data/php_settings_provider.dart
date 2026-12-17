@@ -1,12 +1,12 @@
 import 'dart:io';
+
 import 'package:path/path.dart' as p;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+
 import '../../../core/services/background_process.dart';
 import '../domain/app_model.dart';
 import '../domain/php_extension.dart';
 import 'php_runtime_bundle.dart';
-export '../domain/php_extension.dart';
-
 part 'php_settings_provider.g.dart';
 
 /// Resolves the php.ini configuration file path for an app.

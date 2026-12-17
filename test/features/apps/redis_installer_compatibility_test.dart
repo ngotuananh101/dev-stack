@@ -10,8 +10,6 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
-import '../../helpers/test_ref.dart';
-
 /// Serves one pre-built archive for the builder bundle URL under test.
 class _BundleAdapter implements HttpClientAdapter {
   final List<int> bytes;
@@ -78,7 +76,7 @@ void main() {
           'releases/download/runtimes-2026-11-06/$name.tar.gz';
       final dio = Dio()
         ..httpClientAdapter = _BundleAdapter(redisBundleArchive(name), url);
-      final service = AppInstallerService(LogService(), testRef(), dio: dio);
+      final service = AppInstallerService(LogService(), dio: dio);
 
       final app = AppModel(
         appId: 'redis',

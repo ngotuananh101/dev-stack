@@ -6,8 +6,6 @@ import 'package:dev_stack/features/apps/data/app_installer_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
-import '../../helpers/test_ref.dart';
-
 void main() {
   group('AppInstallerService.isPreferredCandidate', () {
     const root = '/opt/ponta/apps/flutter/3.47.9';
@@ -57,7 +55,7 @@ void main() {
         'installer_file_detection_test_',
       );
       AppConfig.initialize(baseDir: p.join(tempDir.path, 'app data'));
-      installer = AppInstallerService(LogService(), testRef());
+      installer = AppInstallerService(LogService());
     });
 
     tearDown(() {
@@ -66,36 +64,33 @@ void main() {
       }
     });
 
-    test(
-      'recursive scan selects shallowest exec and cli candidates across the full tree',
-      () async {
-        final root = Directory(p.join(tempDir.path, 'sdk'))..createSync();
+    test('recursive scan selects shallowest exec and cli candidates across the full tree', () async {
+      final root = Directory(p.join(tempDir.path, 'sdk'))..createSync();
 
-        final deepExec = File(p.join(root.path, 'lib', 'nested', 'bin', 'tool'))
-          ..createSync(recursive: true);
-        await deepExec.writeAsString('');
-        final shallowExec = File(p.join(root.path, 'bin', 'tool'))
-          ..createSync(recursive: true);
-        await shallowExec.writeAsString('');
+      final deepExec = File(p.join(root.path, 'lib', 'nested', 'bin', 'tool'))
+        ..createSync(recursive: true);
+      await deepExec.writeAsString('');
+      final shallowExec = File(p.join(root.path, 'bin', 'tool'))
+        ..createSync(recursive: true);
+      await shallowExec.writeAsString('');
 
-        final deepCli = File(p.join(root.path, 'opt', 'extra', 'cli-tool'))
-          ..createSync(recursive: true);
-        await deepCli.writeAsString('');
-        final shallowCli = File(p.join(root.path, 'cli-tool'))
-          ..createSync(recursive: true);
-        await shallowCli.writeAsString('');
+      final deepCli = File(p.join(root.path, 'opt', 'extra', 'cli-tool'))
+        ..createSync(recursive: true);
+      await deepCli.writeAsString('');
+      final shallowCli = File(p.join(root.path, 'cli-tool'))
+        ..createSync(recursive: true);
+      await shallowCli.writeAsString('');
 
-        final detected = await installer.detectFiles(
-          root.path,
-          'tool',
-          'cli-tool',
-          (_) {},
-          isLinuxOverride: false,
-        );
+      final detected = await installer.detectFiles(
+        root.path,
+        'tool',
+        'cli-tool',
+        (_) {},
+        isLinuxOverride: false,
+      );
 
-        expect(detected['exec'], shallowExec.path);
-        expect(detected['cli'], shallowCli.path);
-      },
-    );
+      expect(detected['exec'], shallowExec.path);
+      expect(detected['cli'], shallowCli.path);
+    });
   });
 }

@@ -1,5 +1,4 @@
 import 'package:dev_stack/app/providers/apps_bindings.dart';
-import 'package:dev_stack/features/apps/data/app_installer_service.dart';
 import 'package:dev_stack/features/settings/data/settings_provider.dart';
 import 'package:dev_stack/features/settings/domain/app_settings.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

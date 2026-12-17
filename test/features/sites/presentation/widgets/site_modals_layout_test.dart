@@ -1,4 +1,4 @@
-import 'package:dev_stack/core/services/ssl_bindings.dart';
+import 'package:dev_stack/app/providers/ssl_bindings.dart';
 import 'package:dev_stack/core/services/ssl_preference.dart';
 import 'package:dev_stack/core/theme/app_colors.dart';
 import 'package:dev_stack/features/sites/presentation/providers/sites_dependencies.dart';
@@ -281,9 +281,9 @@ void main() {
         overrides: [
           ..._sitesSlots(),
           sitePhpOptionsSourceProvider.overrideWithValue(_phpOptions()),
-            siteWebserverAvailabilitySourceProvider.overrideWithValue(
-              _availability(),
-            ),
+          siteWebserverAvailabilitySourceProvider.overrideWithValue(
+            _availability(),
+          ),
           sslCertificatePreferenceProvider.overrideWithValue(_NoCertificate()),
         ],
         child: MaterialApp(
@@ -319,9 +319,9 @@ void main() {
         overrides: [
           ..._sitesSlots(),
           sitePhpOptionsSourceProvider.overrideWithValue(_phpOptions()),
-            siteWebserverAvailabilitySourceProvider.overrideWithValue(
-              _availability(),
-            ),
+          siteWebserverAvailabilitySourceProvider.overrideWithValue(
+            _availability(),
+          ),
           sslCertificatePreferenceProvider.overrideWithValue(_NoCertificate()),
         ],
         child: MaterialApp(

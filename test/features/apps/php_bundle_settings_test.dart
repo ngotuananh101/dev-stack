@@ -1,8 +1,11 @@
 import 'dart:io';
+
 import 'package:dev_stack/features/apps/data/php_settings_provider.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
+import 'package:dev_stack/features/apps/domain/php_extension.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+
 import '../../helpers/php_bundle_fixture.dart';
 
 void main() {
@@ -36,9 +39,8 @@ void main() {
   test(
     'shared registry omits static modules and reads FPM active state',
     () async {
-      File(
-        p.join(root.path, 'etc/fpm/conf.d/50-redis.ini'),
-      ).writeAsStringSync('extension=redis.so\n');
+      File(p.join(root.path, 'etc/fpm/conf.d/50-redis.ini'))
+          .writeAsStringSync('extension=redis.so\n');
       final ext = await settings.getExtensions(app);
       expect(ext.map((e) => e.name), ['redis']);
       expect(ext.single.isEnabled, isTrue);
@@ -55,9 +57,8 @@ void main() {
       expect(note, contains('restart'));
       for (final sapi in ['cli', 'fpm']) {
         expect(
-          File(
-            p.join(root.path, 'etc/$sapi/conf.d/50-redis.ini'),
-          ).readAsStringSync(),
+          File(p.join(root.path, 'etc/$sapi/conf.d/50-redis.ini'))
+              .readAsStringSync(),
           'extension=redis.so\n',
         );
       }
@@ -68,9 +69,8 @@ void main() {
   );
   test('corrupted shared module cannot be enabled or reloaded', () async {
     final ext = (await settings.getExtensions(app)).single;
-    File(
-      p.join(root.path, 'lib/php/extensions/redis.so'),
-    ).writeAsStringSync('corrupt');
+    File(p.join(root.path, 'lib/php/extensions/redis.so'))
+        .writeAsStringSync('corrupt');
     app.servicePid = 1234;
     final calls = <List<String>>[];
     await expectLater(
@@ -103,9 +103,8 @@ void main() {
   test('corrupted shared module can still be disabled', () async {
     final ext = (await settings.getExtensions(app)).single;
     await settings.toggleExtension(app, ext, true);
-    File(
-      p.join(root.path, 'lib/php/extensions/redis.so'),
-    ).writeAsStringSync('corrupt');
+    File(p.join(root.path, 'lib/php/extensions/redis.so'))
+        .writeAsStringSync('corrupt');
     await settings.toggleExtension(app, ext, false);
     expect((await settings.getExtensions(app)).single.isEnabled, isFalse);
     for (final sapi in ['cli', 'fpm']) {
@@ -115,68 +114,62 @@ void main() {
       );
     }
   });
-  test(
-    'rejects unknown registry modules and common-INI directives before execution',
-    () async {
-      var calls = 0;
-      Future<ProcessResult> runner(String exe, List<String> args) async {
-        calls++;
-        return ProcessResult(0, 0, '', '');
-      }
+  test('rejects unknown registry modules and common-INI directives before execution', () async {
+    var calls = 0;
+    Future<ProcessResult> runner(String exe, List<String> args) async {
+      calls++;
+      return ProcessResult(0, 0, '', '');
+    }
 
-      final fake = PhpExtension(
-        name: 'pdo',
-        fileName: 'pdo.so',
-        isEnabled: false,
-        isFoundInIni: false,
-        isZend: false,
-      );
-      await expectLater(
-        settings.toggleExtension(app, fake, true, runProcess: runner),
-        throwsStateError,
-      );
-      final ext = (await settings.getExtensions(app)).single;
-      File(p.join(root.path, 'etc/php.ini')).writeAsStringSync(
-        'extension="${root.path}/lib/php/extensions/redis.so"\n',
-      );
-      await expectLater(
-        settings.toggleExtension(app, ext, false, runProcess: runner),
-        throwsStateError,
-      );
-      expect(calls, 0);
-    },
-  );
-  test(
-    'failed manager command propagates and successful toggle reloads master only',
-    () async {
-      final ext = (await settings.getExtensions(app)).single;
-      await expectLater(
-        settings.toggleExtension(
-          app,
-          ext,
-          true,
-          runProcess: (exe, args) async => ProcessResult(0, 2, '', 'failed'),
-        ),
-        throwsStateError,
-      );
-      app.servicePid = 1234;
-      final calls = <List<String>>[];
-      final note = await settings.toggleExtension(
+    final fake = PhpExtension(
+      name: 'pdo',
+      fileName: 'pdo.so',
+      isEnabled: false,
+      isFoundInIni: false,
+      isZend: false,
+    );
+    await expectLater(
+      settings.toggleExtension(app, fake, true, runProcess: runner),
+      throwsStateError,
+    );
+    final ext = (await settings.getExtensions(app)).single;
+    File(p.join(root.path, 'etc/php.ini')).writeAsStringSync(
+      'extension="${root.path}/lib/php/extensions/redis.so"\n',
+    );
+    await expectLater(
+      settings.toggleExtension(app, ext, false, runProcess: runner),
+      throwsStateError,
+    );
+    expect(calls, 0);
+  });
+  test('failed manager command propagates and successful toggle reloads master only', () async {
+    final ext = (await settings.getExtensions(app)).single;
+    await expectLater(
+      settings.toggleExtension(
         app,
         ext,
         true,
-        runProcess: (exe, args) async {
-          calls.add([exe, ...args]);
-          return ProcessResult(0, 0, '', '');
-        },
-      );
-      expect(note, isNull);
-      expect(calls, [
-        [p.join(root.path, 'bin/php-ext'), 'enable', 'redis', 'all'],
-        ['kill', '-USR2', '--', '1234'],
-      ]);
-    },
-  );
+        runProcess: (exe, args) async => ProcessResult(0, 2, '', 'failed'),
+      ),
+      throwsStateError,
+    );
+    app.servicePid = 1234;
+    final calls = <List<String>>[];
+    final note = await settings.toggleExtension(
+      app,
+      ext,
+      true,
+      runProcess: (exe, args) async {
+        calls.add([exe, ...args]);
+        return ProcessResult(0, 0, '', '');
+      },
+    );
+    expect(note, isNull);
+    expect(calls, [
+      [p.join(root.path, 'bin/php-ext'), 'enable', 'redis', 'all'],
+      ['kill', '-USR2', '--', '1234'],
+    ]);
+  });
   test(
     'failed master reload returns a restart note after a successful toggle',
     () async {
@@ -198,9 +191,8 @@ void main() {
   );
   test('legacy custom Linux disable removes .so directives', () async {
     File(p.join(root.path, 'manifest.json')).deleteSync();
-    File(
-      p.join(root.path, 'php.ini'),
-    ).writeAsStringSync('extension=redis.so\nmemory_limit=128M\n');
+    File(p.join(root.path, 'php.ini'))
+        .writeAsStringSync('extension=redis.so\nmemory_limit=128M\n');
     final ext = PhpExtension(
       name: 'redis',
       fileName: 'redis.so',

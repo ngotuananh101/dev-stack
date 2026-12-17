@@ -10,7 +10,10 @@ import 'package:dev_stack/features/apps/presentation/widgets/service_logs_modal.
 import 'package:dev_stack/features/cron/presentation/widgets/cron_form_modal.dart';
 import 'package:dev_stack/features/databases/presentation/widgets/add_database_modal.dart';
 import 'package:dev_stack/features/databases/presentation/widgets/add_redis_key_modal.dart';
-import 'package:dev_stack/features/settings/presentation/widgets/system_info_modal.dart';
+import 'package:dev_stack/features/system/domain/build_info.dart';
+import 'package:dev_stack/features/system/domain/system_info.dart';
+import 'package:dev_stack/features/system/presentation/providers/system_info_dependencies.dart';
+import 'package:dev_stack/features/system/presentation/widgets/system_info_modal.dart';
 import 'package:dev_stack/shared/utils/batch_models.dart';
 import 'package:dev_stack/features/sites/domain/site_model.dart';
 import 'package:dev_stack/features/sites/domain/site_php_option.dart';
@@ -21,7 +24,9 @@ import 'package:dev_stack/features/sites/presentation/widgets/batch_progress_dia
 import 'package:dev_stack/features/sites/presentation/widgets/edit_site_modal.dart';
 import 'package:dev_stack/features/sites/presentation/widgets/site_logs_modal.dart';
 import 'package:dev_stack/features/sites/presentation/widgets/site_tunnel_dialog.dart';
+
 import '../../helpers/site_runtime_fixture.dart';
+
 import 'package:dev_stack/features/supervisor/presentation/widgets/program_form_modal.dart';
 import 'package:dev_stack/features/tunnels/domain/tunnel_model.dart';
 import 'package:dev_stack/features/tunnels/domain/tunnel_session.dart';
@@ -37,22 +42,37 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../core/theme/test_font_harness.dart';
 import '../../helpers/offline_app_ports.dart';
 
 /// Modal fixtures never download the catalog: the offline feed fails like a
 /// dead network, and the refresh paths swallow it.
 final RecordingOfflineCatalogFeed _offlineFeed = RecordingOfflineCatalogFeed();
 
-/// The typed projections the Sites/Tunnels forms read. Both empty keeps every
-/// modal building without the app composition, a database or a process.
+/// Modal read projections avoid host probes and the real app composition.
 List<Override> _modalProjections() => [
   ...appsOverrides(feed: _offlineFeed, logInfo: (_) {}),
+  systemInfoReaderProvider.overrideWithValue(
+    () async => SystemInfo(
+      rawOutput: '[OS]\nName: Fixture Linux',
+      operatingSystem: 'Linux',
+      buildInfo: BuildInfo.fromValues(const {}),
+      appVersion: '1.0+1',
+      dartVersion: '3.14.2',
+      sqliteVersion: '3.50.0',
+      appPath: '/fixture',
+      userDataPath: '/fixture/profile',
+      generatedAt: DateTime(2026, 12, 16),
+    ),
+  ),
   sitePhpOptionsSourceProvider.overrideWithValue(
     const AsyncValue.data(<SitePhpOption>[]),
   ),
-  siteWebserverAvailabilitySourceProvider.overrideWithValue(
-    (nginx: false, apache: false, caddy: false),
-  ),
+  siteWebserverAvailabilitySourceProvider.overrideWithValue((
+    nginx: false,
+    apache: false,
+    caddy: false,
+  )),
   tunnelSiteDomainOptionsSourceProvider.overrideWithValue(
     const AsyncValue.data(<String>[]),
   ),
@@ -63,6 +83,7 @@ List<Override> _modalProjections() => [
 ];
 
 void main() {
+  setUpAll(() => loadThemeWithTestFonts(includeMono: true));
   late AppDatabase db;
   setUp(() => db = AppDatabase.openInMemory(defaultBaseDir: '/fixture'));
   tearDown(() => db.close());

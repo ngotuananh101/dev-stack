@@ -196,10 +196,13 @@ The `.deb`/`.rpm` post-install hook (`packaging/linux/postinstall.sh`) refreshes
 
 ## 🏛️ Architecture & Design Patterns
 
-The approved target is **Clean Architecture with explicit feature boundaries**, using **Riverpod** for reactive state management and composition. The tree below is the current feature-first layout; the approved direction, layer rules, and rollout phases live in the [Clean Architecture roadmap](docs/superpowers/specs/2026-12-11-pragmatic-clean-architecture-design.md). Legacy dependency profiles that still exist in some features are inventoried with an owner and removal phase in [`tool/architecture_legacy_edges.json`](tool/architecture_legacy_edges.json); `dart run tool/check_architecture.dart` (also run by the Verify workflow) rejects new edges. Future feature work follows the boundaries summarized in [the project rules](CLAUDE.md).
+DevStack uses **Clean Architecture with explicit feature boundaries** and **Riverpod** for reactive state and composition. Widgets call presentation controllers, multi-step workflows use injected ports, and concrete adapters stay behind typed boundaries. App composition wires the root SQLite connection and shared runtime adapters. The [Clean Architecture roadmap](docs/superpowers/specs/2026-12-11-pragmatic-clean-architecture-design.md) records the rollout and the remaining native and distribution acceptance checks.
+
+The Verify workflow runs `dart run tool/check_architecture.dart` over authored imports and exports. All ten features are strict and the [legacy edge baseline](tool/architecture_legacy_edges.json) is empty. Cross-feature UI imports are limited to the public Diagnostics dialog used by Settings and the public Tunnels dialogs used by Sites. New changes follow [the project rules](CLAUDE.md).
 
 ```
 lib/
+├── app/                    # Startup, Cross-feature Workflows, Riverpod Bindings
 ├── core/
 │   ├── config/             # Config Builders (Nginx, Caddy, Apache) & AppConfig
 │   ├── database/           # SQLite Owner, Versioned Schema & Bootstrap
@@ -234,9 +237,9 @@ lib/
 
 `dev-stack` enforces strict Test-Driven Development (TDD) standards:
 
-- **Full suite green**: **1059 / 1059 tests PASS** (0 failures, 0 skipped) — the exact count `flutter test` prints on the current tree.
-- **Clean Static Analysis**: `flutter analyze` reports **0 issues**; `dart format --set-exit-if-changed lib test` is clean.
-- **Comprehensive Test Coverage**:
+- **Verify workflow**: Runs the architecture checker, `flutter analyze --no-pub`, and the full Flutter test suite on Linux.
+- **Opt-in SDK fixtures**: The Go, Java, and Flutter archive tests skip unless `GO_SDK_ARCHIVE`, `JAVA_SDK_ARCHIVE`, or `FLUTTER_SDK_ARCHIVE` is set, respectively.
+- **Test coverage**:
   - Unit tests for all Webserver Config Builders (Nginx, Apache, Caddy).
   - Security regression test suites for Tar Path Traversal, Zip extraction escapes, SHA-256 checksums, and authenticated-keystore tampering.
   - OpenSSL-backed tests for root-CA trust detection, including the same-subject-CA bundle ordering that a plain `openssl verify` gets wrong.
@@ -244,16 +247,15 @@ lib/
   - Driver test suites for Tunnel downloaders, lifecycle processes, and UI modals.
   - Mock integration tests for POSIX signals and process-group termination.
 
-Run all tests:
+With locked dependencies installed, run:
 ```bash
-flutter test
+flutter analyze --no-pub
+flutter test --no-pub
+node --test test/assets/*.test.js
+dart run tool/check_architecture.dart
 ```
 
-Perform static analysis and formatting check:
-```bash
-flutter analyze
-dart format --set-exit-if-changed lib test
-```
+Use fake ports, temporary directories, and in-memory SQLite for local verification. Native desktop and packaged SQLite checks run separately in isolated environments; the local suite does not establish platform or distribution parity.
 
 ---
 

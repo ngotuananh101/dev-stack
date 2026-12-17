@@ -1,9 +1,9 @@
 import 'dart:io';
+
 import 'package:archive/archive.dart';
 import 'package:dev_stack/core/services/log_service.dart';
 import 'package:dev_stack/features/apps/data/app_installer_service.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
-import '../../helpers/test_ref.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -136,44 +136,41 @@ void main() {
         },
       );
 
-      test(
-        'installFromTar rejects archive with path traversal and throws Security error',
-        () async {
-          final archive = Archive();
-          archive.addFile(ArchiveFile('../../evil.txt', 4, [1, 2, 3, 4]));
-          final tarBytes = TarEncoder().encode(archive);
-          final tarFile = File('${tempDir.path}/evil.tar')
-            ..writeAsBytesSync(tarBytes);
+      test('installFromTar rejects archive with path traversal and throws Security error', () async {
+        final archive = Archive();
+        archive.addFile(ArchiveFile('../../evil.txt', 4, [1, 2, 3, 4]));
+        final tarBytes = TarEncoder().encode(archive);
+        final tarFile = File('${tempDir.path}/evil.tar')
+          ..writeAsBytesSync(tarBytes);
 
-          final service = AppInstallerService(LogService(), testRef());
-          final app = AppModel(
-            appId: 'test_node',
-            name: 'NodeJS Test',
-            categories: ['runtime'],
-            description: 'Test node',
-          );
+        final service = AppInstallerService(LogService());
+        final app = AppModel(
+          appId: 'test_node',
+          name: 'NodeJS Test',
+          categories: ['runtime'],
+          description: 'Test node',
+        );
 
-          final destDir = Directory('${tempDir.path}/dest');
+        final destDir = Directory('${tempDir.path}/dest');
 
-          expect(
-            () => service.installFromTarForTesting(
-              app: app,
-              tempFile: tarFile,
-              installPath: destDir.path,
-              logInfo: (_) {},
-              logError: (_) {},
+        expect(
+          () => service.installFromTarForTesting(
+            app: app,
+            tempFile: tarFile,
+            installPath: destDir.path,
+            logInfo: (_) {},
+            logError: (_) {},
+          ),
+          throwsA(
+            predicate(
+              (e) =>
+                  e is Exception &&
+                  e.toString().contains('Security error') &&
+                  e.toString().contains('path traversal attempt'),
             ),
-            throwsA(
-              predicate(
-                (e) =>
-                    e is Exception &&
-                    e.toString().contains('Security error') &&
-                    e.toString().contains('path traversal attempt'),
-              ),
-            ),
-          );
-        },
-      );
+          ),
+        );
+      });
     },
   );
 }

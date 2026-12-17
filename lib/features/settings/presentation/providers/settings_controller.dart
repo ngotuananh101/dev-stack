@@ -6,7 +6,6 @@ import '../../domain/base_directory_migration.dart';
 import '../../application/lan_rewrite.dart';
 import '../../application/migrate_base_directory.dart';
 import '../../application/set_lan_access.dart';
-import '../../../../core/services/ssl_bindings.dart';
 import '../../domain/settings_gateway.dart';
 import 'settings_dependencies.dart';
 
@@ -174,7 +173,7 @@ final sslStatusProvider = Provider<SslStatusView>((ref) {
   // The runtime status the old page observed: a failed action is an error
   // frame even when the stored preference still says installed, and a later
   // successful action replaces it with the new bool.
-  final runtime = ref.watch(sslRuntimeStatusProvider);
+  final runtime = ref.watch(sslCertificateStatusProvider);
   final sslActions = ref.watch(sslActionsProvider);
   return SslStatusView(
     installed: runtime.value ?? false,
