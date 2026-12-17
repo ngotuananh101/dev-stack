@@ -1,4 +1,4 @@
-#define MyAppName "Dev Stack"
+#define MyAppName "DevStack"
 ; Fallback only: CI passes /DMyAppVersion=<version from pubspec.yaml>.
 ; A plain #define here would silently discard that command-line value
 ; (ISPP: a script-level #define wins over /D), so Programs always
@@ -22,6 +22,8 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 DefaultDirName={autopf}\Ponta\{#MyAppName}
 DisableProgramGroupPage=yes
 ; Uncomment the following line to run in non administrative install mode (install for current user only.)
@@ -55,16 +57,31 @@ Root: HKCU; Subkey: "Environment"; ValueType: string; ValueName: "DEVSTACK_BASE_
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+procedure PromptToDeleteProfile(ProfileDir: String; ProfileLabel: String);
+begin
+  if DirExists(ProfileDir) then
+  begin
+    if MsgBox('Do you want to delete the ' + ProfileLabel + ' profile?' + #13#10 +
+              '(' + ProfileDir + ')' + #13#10#13#10 +
+              'This includes application preferences and saved state.',
+              mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+    begin
+      if DelTree(ProfileDir, True, True, True) then
+        Log('Deleted user data directory: ' + ProfileDir)
+      else
+        Log('Could not fully delete user data directory: ' + ProfileDir);
+    end;
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   BaseDir: String;
-  UserDataDir: String;
 begin
   if CurUninstallStep = usPostUninstall then
   begin
     // Read base dir from environment variable (set by installer, updated by app)
     BaseDir := ExpandConstant('{%DEVSTACK_BASE_DIR|C:\Ponta}');
-    UserDataDir := ExpandConstant('{%APPDATA}\com.ponta\dev_stack');
 
     if DirExists(BaseDir) then
     begin
@@ -78,16 +95,7 @@ begin
       end;
     end;
 
-    if DirExists(UserDataDir) then
-    begin
-      if MsgBox('Do you want to delete user settings?' + #13#10 +
-                '(' + UserDataDir + ')' + #13#10#13#10 +
-                'This includes application preferences and saved state.',
-                mbConfirmation, MB_YESNO) = IDYES then
-      begin
-        DelTree(UserDataDir, True, True, True);
-        Log('Deleted user data directory: ' + UserDataDir);
-      end;
-    end;
+    PromptToDeleteProfile(ExpandConstant('{%APPDATA}\com.ponta\DevStack'), 'current DevStack');
+    PromptToDeleteProfile(ExpandConstant('{%APPDATA}\com.ponta\dev_stack'), 'legacy DevStack');
   end;
 end;

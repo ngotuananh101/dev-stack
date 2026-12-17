@@ -16,11 +16,32 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       std::find(command_line_arguments.begin(), command_line_arguments.end(),
                 "--minimized") != command_line_arguments.end();
 
-  // Single instance protection using a named mutex
-  const wchar_t mutex_name[] = L"Ponta_DevStack_SingleInstance_Mutex";
-  HANDLE hMutex = CreateMutex(NULL, TRUE, mutex_name);
+  // Consume the internal restart flag instead of forwarding it to Dart.
+  const auto restart_flag =
+      std::find(command_line_arguments.begin(), command_line_arguments.end(),
+                "--wait-for-instance");
+  const bool wait_for_instance = restart_flag != command_line_arguments.end();
+  if (wait_for_instance) {
+    command_line_arguments.erase(restart_flag);
+  }
 
-  if (GetLastError() == ERROR_ALREADY_EXISTS) {
+  // Keep ownership for the lifetime of this instance. Process exit also
+  // releases the mutex when Dart exits immediately after scheduling a restart.
+  const wchar_t mutex_name[] = L"Ponta_DevStack_SingleInstance_Mutex";
+  HANDLE hMutex = CreateMutex(nullptr, TRUE, mutex_name);
+  const DWORD mutex_status = GetLastError();
+  if (!hMutex) {
+    return EXIT_FAILURE;
+  }
+
+  if (mutex_status == ERROR_ALREADY_EXISTS && wait_for_instance) {
+    constexpr DWORD kRestartWaitMs = 30000;
+    const DWORD wait_status = WaitForSingleObject(hMutex, kRestartWaitMs);
+    if (wait_status != WAIT_OBJECT_0 && wait_status != WAIT_ABANDONED) {
+      CloseHandle(hMutex);
+      return EXIT_FAILURE;
+    }
+  } else if (mutex_status == ERROR_ALREADY_EXISTS) {
     // A login launch should not change the visibility of an existing window.
     if (!start_minimized) {
       HWND hWnd = FindWindow(L"FLUTTER_RUNNER_WIN32_WINDOW", nullptr);
@@ -37,7 +58,6 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     CloseHandle(hMutex);
     return 0;
   }
-  (void)hMutex; // Suppress unused variable warning
 
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
@@ -84,7 +104,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       static_cast<unsigned int>(
           std::max(0, work_top + (work_height - window_height) / 2)));
   Win32Window::Size size(window_width, window_height);
-  if (!window.Create(L"Ponta DevStack", origin, size)) {
+  if (!window.Create(L"DevStack", origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

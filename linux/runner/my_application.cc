@@ -114,7 +114,7 @@ static void my_application_activate(GApplication* application) {
 
   // Always set the window title explicitly. Some desktop environments,
   // Wayland compositors, and task switchers read the window title directly.
-  gtk_window_set_title(window, "Ponta DevStack");
+  gtk_window_set_title(window, "DevStack");
 
   // The application renders its own cross-platform header bar in Flutter
   // (AppHeader), so the window carries no decoration of its own. This is done
@@ -276,7 +276,7 @@ MyApplication* my_application_new() {
   // corresponding .desktop file. This ensures better integration by allowing
   // the application to be recognized beyond its binary name.
   g_set_prgname(APPLICATION_ID);
-  g_set_application_name("Ponta DevStack");
+  g_set_application_name("DevStack");
   gtk_window_set_default_icon_name(APPLICATION_ID);
 
 #if GLIB_CHECK_VERSION(2, 74, 0)

@@ -18,6 +18,7 @@ import '../domain/app_installation.dart'
         InstallationLogCallback,
         InstallationProgressCallback;
 import '../../../core/services/log_service.dart';
+import '../../../core/config/app_brand.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/config/caddy_config_builder.dart';
 import '../../../core/config/nginx_config_builder.dart';
@@ -1698,7 +1699,7 @@ class AppInstallerService {
     await indexHtml.writeAsString('''<!DOCTYPE html>
 <html>
 <head>
-    <title>Welcome to Ponta</title>
+    <title>Welcome to $appDisplayName</title>
     <style>
         body { font-family: sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #f4f7f6; color: #333; }
         .container { text-align: center; padding: 40px; background: white; border-radius: 12px; shadow: 0 4px 20px rgba(0,0,0,0.08); }
@@ -1708,7 +1709,7 @@ class AppInstallerService {
 </head>
 <body>
     <div class="container">
-        <h1>Welcome to Ponta Web Server</h1>
+        <h1>Welcome to $appDisplayName Web Server</h1>
         <p>Web server: <code>${app.name}</code></p>
         <p>Root directory: <code>${wwwDir.path}</code></p>
     </div>

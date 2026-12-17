@@ -1,11 +1,14 @@
 import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:dev_stack/core/services/log_service.dart';
 
+import '../config/app_brand.dart';
+
 class LinuxDesktopService {
   static const String appId = 'com.ponta.dev_stack';
-  static const String appName = 'Ponta DevStack';
+  static const String appName = appDisplayName;
   static const String appComment =
       'Local development stack for Web & Databases';
 

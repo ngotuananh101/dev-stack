@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dev_stack/core/services/linux_desktop_service.dart';
 import 'package:path/path.dart' as p;
@@ -13,7 +14,7 @@ void main() {
 
       expect(content, contains('[Desktop Entry]'));
       expect(content, contains('Type=Application'));
-      expect(content, contains('Name=Ponta DevStack'));
+      expect(content, contains('\nName=DevStack\n'));
       expect(
         content,
         contains('Comment=Local development stack for Web & Databases'),
@@ -54,7 +55,7 @@ void main() {
         final content = desktopFile.readAsStringSync();
         expect(content, contains('Exec="$fakeAppImagePath" %u'));
         expect(content, contains('StartupWMClass=com.ponta.dev_stack'));
-        expect(content, contains('Name=Ponta DevStack'));
+        expect(content, contains('\nName=DevStack\n'));
       },
     );
 

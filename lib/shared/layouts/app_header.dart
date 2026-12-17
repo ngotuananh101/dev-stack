@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:window_manager/window_manager.dart';
+
+import '../../core/config/app_brand.dart';
 import '../../core/services/window_api.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_size.dart';
@@ -91,9 +93,7 @@ class _AppHeaderState extends State<AppHeader> {
   Widget build(BuildContext context) {
     return Container(
       height: kAppHeaderHeight,
-      decoration: const BoxDecoration(
-        color: AppColors.shellBackground,
-      ),
+      decoration: const BoxDecoration(color: AppColors.shellBackground),
       child: Row(
         children: [
           _buildBrand(),
@@ -123,7 +123,7 @@ class _AppHeaderState extends State<AppHeader> {
           Image.asset('assets/images/icon.png', width: 16, height: 16),
           const SizedBox(width: 8),
           const Text(
-            'Ponta DevStack',
+            appDisplayName,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontWeight: FontWeight.bold,

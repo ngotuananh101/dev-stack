@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/config/app_brand.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_size.dart';
@@ -52,7 +53,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   children: [
                     _buildPathSetting(
                       title: 'Base Directory',
-                      subtitle: 'Root directory for all Ponta data, apps, logs, and configs',
+                      subtitle:
+                          'Root directory for all $appDisplayName data, apps, logs, and configs',
                       value: settings.baseDir,
                       onBrowse: () => _browseBaseDir(context),
                     ),

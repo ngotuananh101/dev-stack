@@ -36,6 +36,21 @@ function packagingFixture(t) {
   };
 }
 
+test("AppImage launcher displays DevStack without changing its desktop ID", {
+  skip: process.platform !== "linux",
+}, (t) => {
+  const { root, stub, run } = packagingFixture(t);
+  stub("appimagetool", "exit 0");
+
+  const result = run();
+  assert.equal(result.status, 0, result.stderr);
+  const desktopEntry = fs.readFileSync(
+    path.join(root, "build/AppDir/com.ponta.dev_stack.desktop"), "utf8",
+  );
+  assert.match(desktopEntry, /^Name=DevStack$/m);
+  assert.match(desktopEntry, /^StartupWMClass=com\.ponta\.dev_stack$/m);
+});
+
 test("AppImage packaging restricts downloads and redirects to HTTPS and cleans up after failure", {
   skip: process.platform !== "linux",
 }, (t) => {

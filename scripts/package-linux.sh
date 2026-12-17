@@ -44,7 +44,7 @@ ln -sf com.ponta.dev_stack.png "${APPDIR}/.DirIcon"
 
 cat << 'EOF' > "${APPDIR}/com.ponta.dev_stack.desktop"
 [Desktop Entry]
-Name=Ponta DevStack
+Name=DevStack
 Comment=Local development stack
 Exec=dev_stack %U
 Icon=com.ponta.dev_stack

@@ -1,5 +1,7 @@
 import 'package:launch_at_startup/launch_at_startup.dart';
 
+import '../config/app_brand.dart';
+
 /// Whether a settings change may write the OS startup registration.
 ///
 /// A change is only a user decision when it moves between two recorded
@@ -12,13 +14,13 @@ bool shouldSyncLaunchAtLogin(bool? previous, bool? next) =>
 
 void syncLaunchAtLogin({
   required bool enabled,
-  required String appName,
+  required String registrationId,
   required String executablePath,
   LaunchAtLogin? Function(String id, String displayName) create =
       LaunchAtLogin.createWithIdAndDisplayName,
 }) {
-  // Keep the registration name used by earlier versions of the app.
-  final login = create(appName, appName);
+  // Keep the registration key independent of user-facing branding.
+  final login = create(registrationId, appDisplayName);
   if (login == null) {
     throw StateError('Could not create a startup registration');
   }

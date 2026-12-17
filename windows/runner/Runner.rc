@@ -90,12 +90,13 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.ponta" "\0"
-            VALUE "FileDescription", "Dev Stack" "\0"
+            VALUE "FileDescription", "DevStack" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "dev_stack" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.ponta. All rights reserved." "\0"
             VALUE "OriginalFilename", "dev_stack.exe" "\0"
-            VALUE "ProductName", "dev_stack" "\0"
+            // Windows startup migrates the former dev_stack support folder.
+            VALUE "ProductName", "DevStack" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

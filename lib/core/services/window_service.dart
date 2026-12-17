@@ -12,6 +12,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import 'package:dev_stack/core/services/log_service.dart';
 
+import '../config/app_brand.dart';
 import 'launch_at_login_service.dart';
 import 'linux_desktop_service.dart';
 import 'window_api.dart';
@@ -111,11 +112,14 @@ List<WindowServiceEntry> runningServiceEntries(
 /// window/tray adapter is testable and the composition root is the only place
 /// that knows which feature implementation answers each command.
 class WindowService {
-  WindowService({required this.commands, Future<String?> Function()? appName})
-    : _appName = appName ?? _defaultAppName;
+  WindowService({
+    required this.commands,
+    Future<String?> Function()? startupRegistrationId,
+  }) : _startupRegistrationId =
+           startupRegistrationId ?? _defaultStartupRegistrationId;
 
   final WindowCommands commands;
-  final Future<String?> Function() _appName;
+  final Future<String?> Function() _startupRegistrationId;
 
   Timer? _updateTimer;
   TrayIcon? _trayIcon;
@@ -131,9 +135,11 @@ class WindowService {
   /// listener lets the request through instead of hiding to the tray.
   bool _isQuitting = false;
 
-  static Future<String?> _defaultAppName() async {
+  static Future<String> _defaultStartupRegistrationId() async {
+    // Keep the existing Windows registry value when ProductName changes.
+    if (Platform.isWindows) return 'dev_stack';
     final info = await PackageInfo.fromPlatform();
-    return info.appName.isNotEmpty ? info.appName : 'Ponta DevStack';
+    return info.appName;
   }
 
   /// Installs the window, tray and preference listeners.
@@ -238,7 +244,7 @@ class WindowService {
       }
 
       if (Platform.isWindows) {
-        icon.setTooltip('DevStack');
+        icon.setTooltip(appDisplayName);
       }
 
       // Linux renders the tray through StatusNotifierItem over D-Bus, where
@@ -371,22 +377,23 @@ class WindowService {
 
   Future<void> _syncAutoStart() async {
     try {
-      final appName = await _appName();
+      final registrationId = await _startupRegistrationId();
       if (_disposed) return;
 
       // Read the latest preference after the asynchronous package lookup.
       final enabled = commands.autoStartWithWindows();
       if (enabled == null) return;
-      final resolvedName = (appName == null || appName.isEmpty)
+      // Preserve the legacy key used when package metadata was missing.
+      final resolvedId = (registrationId == null || registrationId.isEmpty)
           ? 'Ponta DevStack'
-          : appName;
+          : registrationId;
       final appPath = Platform.isLinux
           ? (Platform.environment['APPIMAGE'] ?? Platform.resolvedExecutable)
           : Platform.resolvedExecutable;
 
       syncLaunchAtLogin(
         enabled: enabled,
-        appName: resolvedName,
+        registrationId: resolvedId,
         executablePath: appPath,
       );
     } catch (e) {

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import '../config/app_brand.dart';
 import '../config/app_config.dart';
 
 import 'package:dev_stack/core/services/background_process.dart';
@@ -811,9 +812,9 @@ class SslService {
   SslInstallPrompt _rootCaPrompt(String executable, List<String> arguments) {
     return SslInstallPrompt(
       command: describeCommand(executable, arguments),
-      title: 'Trust Ponta\'s certificate?',
+      title: 'Trust $appDisplayName\'s certificate?',
       message:
-          'Ponta uses a local certificate authority so your .test sites load '
+          '$appDisplayName uses a local certificate authority so your .test sites load '
           'over HTTPS. Installing it adds that authority to the system trust '
           'store, which needs administrator rights. It affects every '
           'application on this machine until you uninstall it from Settings.',
@@ -890,7 +891,7 @@ class SslService {
       title: 'Install certificate support?',
       message:
           'Firefox and Chrome need the "${package.packageName}" package to '
-          'trust Ponta\'s certificate. Without it those browsers will warn '
+          'trust $appDisplayName\'s certificate. Without it those browsers will warn '
           'about every local site. This installs the package system-wide.',
       command: describeCommand(package.packageManager, installArgs),
     );
@@ -954,7 +955,7 @@ class SslService {
           status: InstallStatus.failed,
           message:
               '${package.packageName} was installed, but certutil is still not '
-              'available. Restart Ponta to pick up the new package.',
+              'available. Restart $appDisplayName to pick up the new package.',
         ),
       );
       return;
@@ -965,7 +966,7 @@ class SslService {
         status: InstallStatus.succeeded,
         message:
             '${package.packageName} installed. Firefox and Chrome will now '
-            'trust Ponta\'s certificate.',
+            'trust $appDisplayName\'s certificate.',
       ),
     );
   }

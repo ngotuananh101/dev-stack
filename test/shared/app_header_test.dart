@@ -96,7 +96,7 @@ void main() {
     (tester) async {
       await pumpHeader(tester);
 
-      expect(find.text('Ponta DevStack'), findsOneWidget);
+      expect(find.text('DevStack'), findsOneWidget);
       expect(find.byType(Image), findsOneWidget);
       expect(find.byType(DragToMoveArea), findsOneWidget);
       expect(find.byIcon(LucideIcons.minus), findsOneWidget);

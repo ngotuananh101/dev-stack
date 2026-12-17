@@ -34,7 +34,7 @@ class _TestRegistration extends Fake implements LaunchAtLogin {
 }
 
 void main() {
-  const appName = 'dev_stack';
+  const registrationId = 'dev_stack';
   const executable = '/opt/Dev Stack.AppImage';
 
   test('a first settings read never rewrites the OS registration', () {
@@ -54,10 +54,13 @@ void main() {
     final registration = _TestRegistration();
     syncLaunchAtLogin(
       enabled: true,
-      appName: appName,
+      registrationId: registrationId,
       executablePath: executable,
-      create: (id, displayName) =>
-          id == appName && displayName == appName ? registration : null,
+      create: (id, displayName) {
+        expect(id, registrationId);
+        expect(displayName, 'DevStack');
+        return registration;
+      },
     );
 
     expect(registration.registered, isTrue);
@@ -70,7 +73,7 @@ void main() {
     final registration = _TestRegistration(registered: true);
     syncLaunchAtLogin(
       enabled: false,
-      appName: appName,
+      registrationId: registrationId,
       executablePath: executable,
       create: (_, _) => registration,
     );
@@ -83,7 +86,7 @@ void main() {
     expect(
       () => syncLaunchAtLogin(
         enabled: true,
-        appName: appName,
+        registrationId: registrationId,
         executablePath: executable,
         create: (_, _) => null,
       ),
