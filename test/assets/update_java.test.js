@@ -207,6 +207,14 @@ test("Java reports the failure instead of an empty catalog when Adoptium is unre
   await assert.rejects(() => u.fetchersLinux.java());
 });
 
+test("Java reports a malformed release index as a type error", async (t) => {
+  const u = loadUpdater(async () => response({ available_releases: [] }), fixtureDir(t));
+  await assert.rejects(() => u.fetchersLinux.java(), {
+    name: "TypeError",
+    message: "Malformed Adoptium release index",
+  });
+});
+
 test("both catalogs ship Java as one multi-version runtime", async (t) => {
   const u = loadUpdater(async () => response({}), fixtureDir(t));
 

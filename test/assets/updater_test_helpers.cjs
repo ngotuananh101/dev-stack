@@ -106,7 +106,7 @@ function githubNetwork({ releasePages = [], assetsByRelease = {}, override } = {
     if (overridden) return overridden;
 
     const releasePage = new RegExp(
-      `^${releasesApi.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\d+)$`,
+      String.raw`^${releasesApi.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)}(\d+)$`,
     ).exec(url);
     if (releasePage) {
       const index = Number(releasePage[1]) - 1;
@@ -119,7 +119,7 @@ function githubNetwork({ releasePages = [], assetsByRelease = {}, override } = {
     }
 
     const assetPage = new RegExp(
-      `^${apiOrigin}/repos/${repo}/releases/(\\d+)/assets\\?per_page=100&page=(\\d+)$`,
+      String.raw`^${apiOrigin}/repos/${repo}/releases/(\d+)/assets\?per_page=100&page=(\d+)$`,
     ).exec(url);
     if (assetPage) {
       const pages = assetPages(assetsByRelease[assetPage[1]] ?? []);
@@ -136,7 +136,8 @@ function githubNetwork({ releasePages = [], assetsByRelease = {}, override } = {
   return { fetch, calls, answered };
 }
 
-const plain = (value) => JSON.parse(JSON.stringify(value));
+// Copy fixture results out of the VM realm for strict deep comparison.
+const plain = (value) => structuredClone(value);
 
 module.exports = {
   apacheAsset,

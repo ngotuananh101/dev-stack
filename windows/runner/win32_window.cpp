@@ -214,7 +214,7 @@ Win32Window::MessageHandler(HWND hwnd,
       return 0;
 
     case WM_GETMINMAXINFO: {
-      MINMAXINFO* info = reinterpret_cast<MINMAXINFO*>(lparam);
+      auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
       // Minimum size, scaled by the window's DPI so it stays 720x520 in
       // logical pixels on any display.
       const UINT dpi = GetDpiForWindow(hwnd);

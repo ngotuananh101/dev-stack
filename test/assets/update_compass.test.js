@@ -93,6 +93,19 @@ test("Compass works without a token and never follows supplied pagination origin
   assert.ok(calls.every((request) => request.startsWith(`${API}?`) || request.startsWith(`${API}/`)));
 });
 
+test("Compass reports malformed release assets as a type error", async (t) => {
+  const entry = release("1.53.2");
+  const fetch = compassFetch(
+    { [`${API}?per_page=100&page=1`]: response([entry]) },
+    { [entry.id]: { 1: response({ assets: [] }) } },
+  );
+  const updater = loadUpdater(fetch, fixtureDir(t));
+  await assert.rejects(() => updater.fetchersLinux["mongodb-compass"](), {
+    name: "TypeError",
+    message: "Malformed Compass release assets",
+  });
+});
+
 test("Linux chooses only the standard linux-x64 tarball and its SHA256", async (t) => {
   const version = "1.53.2";
   const alternatives = [

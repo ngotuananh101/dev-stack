@@ -166,7 +166,10 @@ test("Flutter rejects a base_url that is not a string", async (t) => {
     fixtureDir(t),
   );
 
-  await assert.rejects(() => u.fetchersLinux.flutter(), /Malformed Flutter release index/);
+  await assert.rejects(() => u.fetchersLinux.flutter(), {
+    name: "TypeError",
+    message: "Malformed Flutter release index",
+  });
 });
 
 test("Flutter trims trailing slashes from base_url before joining archives", async (t) => {
@@ -237,6 +240,29 @@ test("a failed Go fetch keeps the last published URLs and checksums", async (t) 
 
   assert.deepEqual(plain(app.versions), { "1.27.3": url });
   assert.deepEqual(plain(app.sha256), { "1.27.3": SHA_GO });
+});
+
+test("Go fallback restores only missing checksums for unchanged URLs", async (t) => {
+  const u = loadUpdater(async () => response({}), fixtureDir(t));
+  const app = {
+    id: "go",
+    versions: {
+      "1.27.3": "https://example.test/go-1.27.3-new.tar.gz",
+      "1.26.2": "https://example.test/go-1.26.2.tar.gz",
+      "1.25.1": "https://example.test/go-1.25.1.tar.gz",
+    },
+    sha256: { "1.25.1": "c".repeat(64) },
+  };
+  const oldData = {
+    apps: [{
+      id: "go",
+      versions: { ...app.versions, "1.27.3": "https://example.test/go-1.27.3-old.tar.gz" },
+      sha256: { "1.27.3": SHA_GO, "1.26.2": SHA_GO.toUpperCase(), "1.25.1": SHA_GO },
+    }],
+  };
+
+  u.applyFallbackVersions(app, oldData);
+  assert.deepEqual(plain(app.sha256), { "1.25.1": "c".repeat(64), "1.26.2": SHA_GO });
 });
 
 test("both catalogs ship Go and Flutter as installable runtimes", async (t) => {

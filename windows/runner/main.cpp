@@ -72,12 +72,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   const RECT work_area = monitor_info.rcWork;
   const UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
   const double scale_factor = dpi / 96.0;
-  const int work_width =
+  const auto work_width =
       static_cast<int>((work_area.right - work_area.left) / scale_factor);
-  const int work_height =
+  const auto work_height =
       static_cast<int>((work_area.bottom - work_area.top) / scale_factor);
-  const int work_left = static_cast<int>(work_area.left / scale_factor);
-  const int work_top = static_cast<int>(work_area.top / scale_factor);
+  const auto work_left = static_cast<int>(work_area.left / scale_factor);
+  const auto work_top = static_cast<int>(work_area.top / scale_factor);
   Win32Window::Point origin(
       static_cast<unsigned int>(
           std::max(0, work_left + (work_width - window_width) / 2)),

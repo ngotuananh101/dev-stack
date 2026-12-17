@@ -171,6 +171,38 @@ const GITHUB_EXACT_ASSETS = {
   },
 };
 
+function isWindowsReleaseAsset(name) {
+  return name.endsWith(".zip") || name.endsWith(".msi") || name.endsWith(".exe");
+}
+
+function selectWindowsReleaseAsset(assets, repoPath) {
+  return assets.find(({ name }) => {
+    const lower = name.toLowerCase();
+    return (lower.includes("win") || lower.includes("x64")) &&
+      isWindowsReleaseAsset(lower) &&
+      (repoPath !== "meilisearch/meilisearch" || !lower.includes("enterprise"));
+  }) || assets.find(({ name }) => isWindowsReleaseAsset(name.toLowerCase()));
+}
+
+function selectLinuxReleaseAsset(assets) {
+  return assets.find(({ name }) => {
+    const lower = name.toLowerCase();
+    return (lower.includes("linux") || lower.includes("x64")) &&
+      (lower.endsWith(".tar.gz") || lower.endsWith(".tar.xz") || lower.endsWith(".zip"));
+  });
+}
+
+function githubReleaseUrl(release, repoPath, platform, exactMatcher) {
+  const archive = `https://github.com/${repoPath}/archive/refs/tags/${release.tag_name}.zip`;
+  if (!(release.assets?.length > 0)) return archive;
+  if (exactMatcher) return release.assets.find(exactMatcher)?.browser_download_url;
+
+  let asset;
+  if (platform === "windows") asset = selectWindowsReleaseAsset(release.assets, repoPath);
+  if (platform === "linux") asset = selectLinuxReleaseAsset(release.assets);
+  return asset ? asset.browser_download_url : archive;
+}
+
 /**
  * Helper fetch danh sách bản phát hành từ GitHub Releases theo nền tảng
  */
@@ -196,45 +228,8 @@ async function fetchGithubReleases({ repoPath, platform, options = {} }) {
       /^(bun-v|v|release-|redis-|redis|r(?=\d))/i,
       "",
     );
-    let url = `https://github.com/${repoPath}/archive/refs/tags/${r.tag_name}.zip`;
-    if (r.assets?.length > 0) {
-      if (exactMatcher) {
-        const asset = r.assets.find(exactMatcher);
-        url = asset ? asset.browser_download_url : null;
-      } else if (platform === "windows") {
-        const asset =
-          r.assets.find(
-            (a) =>
-              (a.name.toLowerCase().includes("win") ||
-                a.name.toLowerCase().includes("x64")) &&
-              (a.name.toLowerCase().endsWith(".zip") ||
-                a.name.toLowerCase().endsWith(".msi") ||
-                a.name.toLowerCase().endsWith(".exe")) &&
-              (repoPath !== "meilisearch/meilisearch" ||
-                !a.name.toLowerCase().includes("enterprise")),
-          ) ||
-          r.assets.find(
-            (a) =>
-              a.name.toLowerCase().endsWith(".zip") ||
-              a.name.toLowerCase().endsWith(".msi") ||
-              a.name.toLowerCase().endsWith(".exe"),
-          );
-        if (asset) url = asset.browser_download_url;
-      } else if (platform === "linux") {
-        const asset = r.assets.find(
-          (a) =>
-            (a.name.toLowerCase().includes("linux") ||
-              a.name.toLowerCase().includes("x64")) &&
-            (a.name.toLowerCase().endsWith(".tar.gz") ||
-              a.name.toLowerCase().endsWith(".tar.xz") ||
-              a.name.toLowerCase().endsWith(".zip")),
-        );
-        if (asset) url = asset.browser_download_url;
-      }
-    }
-    if (url) {
-      versions[ver] = url;
-    }
+    const url = githubReleaseUrl(r, repoPath, platform, exactMatcher);
+    if (url) versions[ver] = url;
   });
   return versions;
 }
@@ -266,13 +261,27 @@ async function fetchCompassReleaseAssets(release) {
     }
     const pageAssets = await res.json();
     if (!Array.isArray(pageAssets)) {
-      throw new Error('Malformed Compass release assets');
+      throw new TypeError('Malformed Compass release assets');
     }
     assets.push(...pageAssets);
     if (!res.headers.get('link')?.includes('rel="next"')) break;
     page++;
   }
   return assets;
+}
+
+async function fetchCompassLinuxBundle(release) {
+  if (release.draft || release.prerelease) return null;
+  const match = /^v(\d+\.\d+\.\d+)$/.exec(release.tag_name ?? "");
+  if (!match) return null;
+
+  const version = match[1];
+  const name = `mongodb-compass-${version}-linux-x64.tar.gz`;
+  const url = compassLinuxUrl(version);
+  const assets = await fetchCompassReleaseAssets(release);
+  const asset = assets.find((a) => a.name === name && a.browser_download_url === url);
+  const digest = /^sha256:([a-f0-9]{64})$/i.exec(asset?.digest ?? "");
+  return digest ? { version, url, hash: digest[1].toLowerCase() } : null;
 }
 
 async function fetchCompassLinuxReleases() {
@@ -288,20 +297,10 @@ async function fetchCompassLinuxReleases() {
     const releases = await res.json();
     if (!Array.isArray(releases)) throw new Error("Malformed Compass release index");
     for (const release of releases) {
-      if (release.draft || release.prerelease) continue;
-      const match = /^v(\d+\.\d+\.\d+)$/.exec(release.tag_name ?? "");
-      if (!match) continue;
-      const version = match[1];
-      const name = `mongodb-compass-${version}-linux-x64.tar.gz`;
-      const assets = await fetchCompassReleaseAssets(release);
-      const asset = assets.find(
-        (a) => a.name === name &&
-          a.browser_download_url === compassLinuxUrl(version)
-      );
-      const digest = /^sha256:([a-f0-9]{64})$/i.exec(asset?.digest ?? "");
-      if (!digest) continue;
-      versions[version] = asset.browser_download_url;
-      sha256[version] = digest[1].toLowerCase();
+      const bundle = await fetchCompassLinuxBundle(release);
+      if (!bundle) continue;
+      versions[bundle.version] = bundle.url;
+      sha256[bundle.version] = bundle.hash;
     }
     if (!res.headers.get("link")?.includes('rel="next"')) break;
     page++;
@@ -348,7 +347,7 @@ async function fetchFlutterReleases(os) {
   );
   const data = await res.json();
   if (!Array.isArray(data?.releases) || typeof data.base_url !== "string") {
-    throw new Error("Malformed Flutter release index");
+    throw new TypeError("Malformed Flutter release index");
   }
 
   let baseEnd = data.base_url.length;
@@ -409,7 +408,7 @@ async function fetchJavaReleases(os) {
   const indexRes = await fetch("https://api.adoptium.net/v3/info/available_releases");
   const index = await indexRes.json();
   if (!Array.isArray(index?.available_releases) || !Array.isArray(index?.available_lts_releases)) {
-    throw new Error("Malformed Adoptium release index");
+    throw new TypeError("Malformed Adoptium release index");
   }
 
   const versions = {};
@@ -633,6 +632,17 @@ function githubReleaseHeaders() {
   };
 }
 
+function isStableBuilderRelease(release) {
+  if (!release || typeof release !== "object") {
+    throw new Error("Malformed builder release entry");
+  }
+  if (release.draft || release.prerelease) return false;
+  if (!Number.isSafeInteger(release.id) || release.id <= 0) {
+    throw new Error("Malformed builder release identity");
+  }
+  return true;
+}
+
 async function fetchBuilderReleasePages() {
   const releases = [];
   let url = `${BUILDER_API_ORIGIN}${BUILDER_RELEASES_PATH}?per_page=100&page=1`;
@@ -648,14 +658,7 @@ async function fetchBuilderReleasePages() {
     const page = await res.json();
     if (!Array.isArray(page)) throw new Error("Malformed builder release index");
     for (const release of page) {
-      if (!release || typeof release !== "object") {
-        throw new Error("Malformed builder release entry");
-      }
-      if (release.draft || release.prerelease) continue;
-      if (!Number.isSafeInteger(release.id) || release.id <= 0) {
-        throw new Error("Malformed builder release identity");
-      }
-      releases.push(release);
+      if (isStableBuilderRelease(release)) releases.push(release);
     }
     url = builderNextLink(res.headers);
   }
@@ -691,6 +694,22 @@ async function fetchBuilderReleaseAssets(releaseId) {
   return assets;
 }
 
+function recordBuilderAsset(index, asset) {
+  for (const { runtime, pattern } of BUILDER_BUNDLES) {
+    const match = pattern.exec(asset.name ?? "");
+    // The URL basename must name the exact bundle claimed by `name`.
+    if (!match || builderBundleVersion(asset.browser_download_url, pattern, asset.name) !== match[1]) continue;
+    const version = match[1];
+    const runtimeIndex = index[runtime];
+    // GitHub returns newest releases first; never replace a newer build.
+    if (runtimeIndex.versions[version]) continue;
+    runtimeIndex.versions[version] = asset.browser_download_url;
+    const digest = /^sha256:([a-f0-9]{64})$/i.exec(asset.digest ?? "");
+    if (digest) runtimeIndex.sha256[version] = digest[1].toLowerCase();
+    return;
+  }
+}
+
 // One complete, historical scan shared by every PHP minor and by Redis.
 async function fetchBuilderReleaseIndex() {
   const index = Object.fromEntries(
@@ -699,20 +718,7 @@ async function fetchBuilderReleaseIndex() {
   const releases = await fetchBuilderReleasePages();
   for (const release of releases) {
     const assets = await fetchBuilderReleaseAssets(release.id);
-    for (const asset of assets) {
-      for (const { runtime, pattern } of BUILDER_BUNDLES) {
-        const match = pattern.exec(asset.name ?? "");
-        // The URL basename must name the exact bundle claimed by `name`.
-        if (!match || builderBundleVersion(asset.browser_download_url, pattern, asset.name) !== match[1]) continue;
-        const version = match[1];
-        // GitHub returns newest releases first; never replace a newer build.
-        if (index[runtime].versions[version]) continue;
-        index[runtime].versions[version] = asset.browser_download_url;
-        const digest = /^sha256:([a-f0-9]{64})$/i.exec(asset.digest ?? "");
-        if (digest) index[runtime].sha256[version] = digest[1].toLowerCase();
-        break;
-      }
-    }
+    for (const asset of assets) recordBuilderAsset(index, asset);
   }
   return index;
 }
@@ -1362,6 +1368,14 @@ const PORTABLE_BUNDLE_ASSETS = Object.fromEntries(
   BUILDER_BUNDLES.map(({ runtime, pattern }) => [runtime, pattern]),
 );
 
+function checksumsForVersions(versions, checksums) {
+  const selected = {};
+  for (const version of Object.keys(versions)) {
+    if (checksums[version]) selected[version] = checksums[version];
+  }
+  return selected;
+}
+
 function applyFetchedVersions(app, fetchedResult) {
   if (!fetchedResult) return;
 
@@ -1389,12 +1403,7 @@ function applyFetchedVersions(app, fetchedResult) {
   // generic branch below would otherwise publish `sha256` as a version key.
   if (fetchedResult.versions && fetchedResult.sha256) {
     app.versions = sortVersionsObject(fetchedResult.versions);
-    const sha256 = {};
-    for (const version of Object.keys(app.versions)) {
-      if (fetchedResult.sha256[version]) {
-        sha256[version] = fetchedResult.sha256[version];
-      }
-    }
+    const sha256 = checksumsForVersions(app.versions, fetchedResult.sha256);
     if (Object.keys(sha256).length > 0) app.sha256 = sha256;
     return;
   }
@@ -1407,66 +1416,68 @@ function applyFetchedVersions(app, fetchedResult) {
   }
 }
 
+function applyCompassFallback(app, oldApp) {
+  const source = Object.keys(app.versions ?? {}).length ? app : oldApp;
+  const versions = {};
+  const sha256 = {};
+  for (const version of sortVersions(Object.keys(source?.versions ?? {}))) {
+    const url = source.versions[version];
+    const hash = source.sha256?.[version];
+    if (!/^\d+\.\d+\.\d+$/.test(version) || url !== compassLinuxUrl(version) || !/^[a-f0-9]{64}$/i.test(hash ?? "")) continue;
+    versions[version] = url;
+    sha256[version] = hash.toLowerCase();
+  }
+  app.versions = versions;
+  app.sha256 = sha256;
+}
+
+// Carry over a checksum only for an unchanged URL without a current digest.
+function restoreUnchangedChecksums(sha256, versions, oldApp) {
+  for (const [version, url] of Object.entries(versions)) {
+    const oldHash = oldApp?.sha256?.[version];
+    if (!sha256[version] && oldApp?.versions?.[version] === url && /^[a-f0-9]{64}$/i.test(oldHash ?? "")) {
+      sha256[version] = oldHash.toLowerCase();
+    }
+  }
+}
+
+function applyPortableFallback(app, oldApp, fetchedResult, assetPattern) {
+  if (fetchedResult == null) {
+    app.versions = Object.fromEntries(
+      sortVersions(Object.keys(oldApp?.versions ?? {}))
+        .filter((version) =>
+          (app.prefix == null || version.startsWith(`${app.prefix}.`)) &&
+          builderBundleVersion(oldApp.versions[version], assetPattern) === version)
+        .map((version) => [version, oldApp.versions[version]]),
+    );
+  }
+  app.sha256 ??= {};
+  restoreUnchangedChecksums(app.sha256, app.versions, oldApp);
+  if (Object.keys(app.sha256).length === 0) delete app.sha256;
+}
+
 function applyFallbackVersions(app, oldData, fetchedResult = null) {
   const oldApp = oldData?.apps?.find((a) => a.id === app.id);
   if (app.id === "mongodb-compass" && app.exec_file === "MongoDB Compass") {
-    const source = Object.keys(app.versions ?? {}).length ? app : oldApp;
-    const versions = {};
-    const sha256 = {};
-    for (const version of sortVersions(Object.keys(source?.versions ?? {}))) {
-      const url = source.versions[version];
-      const hash = source.sha256?.[version];
-      if (!/^\d+\.\d+\.\d+$/.test(version) || url !== compassLinuxUrl(version) || !/^[a-f0-9]{64}$/i.test(hash ?? "")) continue;
-      versions[version] = url;
-      sha256[version] = hash.toLowerCase();
-    }
-    app.versions = versions;
-    app.sha256 = sha256;
+    applyCompassFallback(app, oldApp);
     return;
   }
   const runtime = portableBundleRuntime(app);
   if (runtime) {
-    const assetPattern = PORTABLE_BUNDLE_ASSETS[runtime];
-    if (fetchedResult == null) {
-      app.versions = Object.fromEntries(
-        sortVersions(Object.keys(oldApp?.versions ?? {}))
-          .filter((version) =>
-            (app.prefix == null || version.startsWith(`${app.prefix}.`)) &&
-            builderBundleVersion(oldApp.versions[version], assetPattern) === version)
-          .map((version) => [version, oldApp.versions[version]]),
-      );
-    }
-    app.sha256 ??= {};
-    for (const [version, url] of Object.entries(app.versions)) {
-      const oldHash = oldApp?.sha256?.[version];
-      if (!app.sha256[version] && oldApp?.versions?.[version] === url && /^[a-f0-9]{64}$/i.test(oldHash ?? "")) {
-        app.sha256[version] = oldHash.toLowerCase();
-      }
-    }
-    if (Object.keys(app.sha256).length === 0) delete app.sha256;
+    applyPortableFallback(app, oldApp, fetchedResult, PORTABLE_BUNDLE_ASSETS[runtime]);
     return;
   }
 
-  if (!app.versions || Object.keys(app.versions).length === 0) {
-    if (oldApp?.versions) {
-      // Legacy cached catalogs must never restore package-manager sentinels.
-      app.versions = Object.fromEntries(Object.entries(oldApp.versions)
-        .filter(([, url]) => typeof url === "string" && url.startsWith("https://")));
-      if (oldApp.lts_labels) app.lts_labels = oldApp.lts_labels;
-    }
+  if ((!app.versions || Object.keys(app.versions).length === 0) && oldApp?.versions) {
+    // Legacy cached catalogs must never restore package-manager sentinels.
+    app.versions = Object.fromEntries(Object.entries(oldApp.versions)
+      .filter(([, url]) => typeof url === "string" && url.startsWith("https://")));
+    if (oldApp.lts_labels) app.lts_labels = oldApp.lts_labels;
   }
 
-  // A checksum is only meaningful for the exact file it was published for: carry
-  // it over only where the URL is unchanged, so a stale digest never rejects a
-  // fresh download.
   if (app.versions && oldApp?.sha256) {
-    const sha256 = { ...(app.sha256 ?? {}) };
-    for (const [version, url] of Object.entries(app.versions)) {
-      const oldHash = oldApp.sha256[version];
-      if (!sha256[version] && oldApp.versions?.[version] === url && /^[a-f0-9]{64}$/i.test(oldHash ?? "")) {
-        sha256[version] = oldHash.toLowerCase();
-      }
-    }
+    const sha256 = { ...app.sha256 };
+    restoreUnchangedChecksums(sha256, app.versions, oldApp);
     if (Object.keys(sha256).length > 0) app.sha256 = sha256;
   }
 }

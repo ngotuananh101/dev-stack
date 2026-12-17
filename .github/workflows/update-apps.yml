@@ -40,6 +40,6 @@ jobs:
               | gh api -X PATCH "gists/$GIST_ID" --input -
             echo "Gist updated successfully."
           else
-            echo "Error: GIST_ID is missing from Secrets."
+            echo "Error: GIST_ID is missing from Secrets." >&2
             exit 1
           fi

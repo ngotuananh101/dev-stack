@@ -1,5 +1,6 @@
 #include "my_application.h"
 
+#include <array>
 #include <limits.h>
 #include <unistd.h>
 
@@ -65,12 +66,12 @@ static gboolean window_draw_cb(GtkWidget* widget, cairo_t* cr,
   const int height = gtk_widget_get_allocated_height(widget);
 
   double radius = 0;
-  GdkWindow* gdk_window = gtk_widget_get_window(widget);
-  if (GPOINTER_TO_INT(translucent) && gdk_window != nullptr &&
-      (gdk_window_get_state(gdk_window) & kSquareCornerStates) == 0) {
-    // GTK hands the draw handler a context already scaled for the display, so
-    // the radius stays in the logical pixels Flutter drew its frame in.
-    radius = kWindowCornerRadius;
+  if (GdkWindow* gdk_window = gtk_widget_get_window(widget)) {
+    if (GPOINTER_TO_INT(translucent) &&
+        (gdk_window_get_state(gdk_window) & kSquareCornerStates) == 0) {
+      // GTK scales the draw context, so the radius stays in logical pixels.
+      radius = kWindowCornerRadius;
+    }
   }
 
   GdkRGBA background;
@@ -126,20 +127,19 @@ static void my_application_activate(GApplication* application) {
   gtk_window_set_decorated(window, FALSE);
 
   // Load and set application icon from bundle assets if available.
-  char exe_path[PATH_MAX];
-  ssize_t len = readlink("/proc/self/exe", exe_path, sizeof(exe_path) - 1);
+  std::array<char, PATH_MAX> exe_path;
+  const ssize_t len =
+      readlink("/proc/self/exe", exe_path.data(), exe_path.size() - 1);
   if (len != -1) {
     exe_path[len] = '\0';
-    g_autofree gchar* exe_dir = g_path_get_dirname(exe_path);
-    const char* possible_icons[] = {
+    g_autofree gchar* exe_dir = g_path_get_dirname(exe_path.data());
+    constexpr std::array<const char*, 3> possible_icons = {{
         "data/flutter_assets/assets/images/icon.png",
         "dev_stack.png",
         "com.ponta.dev_stack.png",
-        nullptr
-    };
-    for (int i = 0; possible_icons[i] != nullptr; ++i) {
-      g_autofree gchar* icon_path =
-          g_build_filename(exe_dir, possible_icons[i], nullptr);
+    }};
+    for (const char* icon : possible_icons) {
+      g_autofree gchar* icon_path = g_build_filename(exe_dir, icon, nullptr);
       if (g_file_test(icon_path, G_FILE_TEST_EXISTS)) {
         gtk_window_set_icon_from_file(window, icon_path, nullptr);
         gtk_window_set_default_icon_from_file(icon_path, nullptr);
