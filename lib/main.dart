@@ -15,7 +15,6 @@ import 'core/database/app_database.dart';
 import 'core/database/app_database_provider.dart';
 import 'core/database/database_bootstrap.dart';
 import 'core/database/sqlite_smoke_check.dart';
-import 'core/database/windows_profile_migration.dart';
 import 'core/services/window_api.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/app_radius.dart';
@@ -25,7 +24,6 @@ import 'shared/providers/sidebar_provider.dart';
 import 'shared/layouts/sidebar.dart';
 import 'shared/layouts/app_header.dart';
 import 'app/application/desktop_lifecycle.dart';
-import 'app/application/windows_profile_startup.dart';
 import 'app/providers/apps_bindings.dart';
 import 'app/providers/cron_bindings.dart';
 import 'app/providers/databases_bindings.dart';
@@ -109,22 +107,6 @@ void main(List<String> arguments) async {
     Application.instance.setIcon(_resolveIconPath());
   });
 
-  final windowsProfile = Platform.isWindows
-      ? WindowsProfileStartup(
-          supportDirectory: getApplicationSupportDirectory,
-          migrate: migrateWindowsProfile,
-          restart: () async {
-            final executable = File(Platform.resolvedExecutable);
-            await Process.start(
-              executable.path,
-              ['--wait-for-instance', ...arguments],
-              workingDirectory: executable.parent.path,
-              mode: ProcessStartMode.detached,
-            );
-          },
-        )
-      : null;
-
   // The scope that carries the open connection is created by DatabaseStartup,
   // and it is the only one: a second scope above it would own every
   // non-scoped consumer and hand them the un-bootstrapped provider. The lint
@@ -134,14 +116,7 @@ void main(List<String> arguments) async {
   runApp(
     DatabaseStartup(
       bootstrap: DatabaseBootstrap(
-        supportDirectory: windowsProfile == null
-            ? getApplicationSupportDirectory
-            : () async {
-                final directory = await windowsProfile.prepare();
-                // The new runner is waiting on our single-instance mutex.
-                // No database or desktop lifecycle has been started yet.
-                return directory ?? exit(0);
-              },
+        supportDirectory: getApplicationSupportDirectory,
         defaultBaseDir: AppConfig.defaultBaseDir,
         initializeProfile: initializeDesktopProfile,
       ),

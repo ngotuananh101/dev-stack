@@ -95,7 +95,6 @@ BEGIN
             VALUE "InternalName", "dev_stack" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.ponta. All rights reserved." "\0"
             VALUE "OriginalFilename", "dev_stack.exe" "\0"
-            // Windows startup migrates the former dev_stack support folder.
             VALUE "ProductName", "DevStack" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END

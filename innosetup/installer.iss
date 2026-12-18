@@ -57,26 +57,10 @@ Root: HKCU; Subkey: "Environment"; ValueType: string; ValueName: "DEVSTACK_BASE_
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [Code]
-procedure PromptToDeleteProfile(ProfileDir: String; ProfileLabel: String);
-begin
-  if DirExists(ProfileDir) then
-  begin
-    if MsgBox('Do you want to delete the ' + ProfileLabel + ' profile?' + #13#10 +
-              '(' + ProfileDir + ')' + #13#10#13#10 +
-              'This includes application preferences and saved state.',
-              mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
-    begin
-      if DelTree(ProfileDir, True, True, True) then
-        Log('Deleted user data directory: ' + ProfileDir)
-      else
-        Log('Could not fully delete user data directory: ' + ProfileDir);
-    end;
-  end;
-end;
-
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   BaseDir: String;
+  ProfileDir: String;
 begin
   if CurUninstallStep = usPostUninstall then
   begin
@@ -95,7 +79,19 @@ begin
       end;
     end;
 
-    PromptToDeleteProfile(ExpandConstant('{%APPDATA}\com.ponta\DevStack'), 'current DevStack');
-    PromptToDeleteProfile(ExpandConstant('{%APPDATA}\com.ponta\dev_stack'), 'legacy DevStack');
+    ProfileDir := ExpandConstant('{%APPDATA}\com.ponta\DevStack');
+    if DirExists(ProfileDir) then
+    begin
+      if MsgBox('Do you want to delete the DevStack profile?' + #13#10 +
+                '(' + ProfileDir + ')' + #13#10#13#10 +
+                'This includes application preferences and saved state.',
+                mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+      begin
+        if DelTree(ProfileDir, True, True, True) then
+          Log('Deleted user data directory: ' + ProfileDir)
+        else
+          Log('Could not fully delete user data directory: ' + ProfileDir);
+      end;
+    end;
   end;
 end;
