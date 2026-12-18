@@ -112,6 +112,7 @@
 ## 🖥️ Supported Platforms
 
 - **Windows**: Windows 10 & Windows 11 (64-bit architecture). Applications install under the configured base directory, `C:\Ponta` by default, and the Inno Setup installer records it in `DEVSTACK_BASE_DIR`.
+  - PHP 8.6 x64 uses VS18 builds and requires the [Visual C++ v14 Redistributable (x64)](https://aka.ms/vc14/vc_redist.x64.exe).
 - **Linux**: Ubuntu, Debian, Fedora, Arch Linux, openSUSE, and Alpine Linux.
   - Automatic distribution detection via `LinuxDistroResolver` (it resolves catalog placeholders such as `{mongo_distro}`).
   - Data and apps live under `~/.ponta` by default.

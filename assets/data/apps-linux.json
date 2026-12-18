@@ -342,6 +342,17 @@
       }
     },
     {
+      "id": "php86",
+      "name": "PHP 8.6",
+      "description": "Hypertext Preprocessor v8.6",
+      "category": "runtime",
+      "group_name": "php",
+      "exec_file": "php-fpm",
+      "cli_file": "php",
+      "prefix": "8.6",
+      "versions": {}
+    },
+    {
       "id": "php85",
       "name": "PHP 8.5",
       "description": "Hypertext Preprocessor v8.5",

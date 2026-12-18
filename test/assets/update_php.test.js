@@ -34,7 +34,7 @@ function updater(fetch, dataDir = path.resolve('assets/data')) {
   // The guarded CLI entrypoint does not run when loaded for offline tests.
   const source = fs.readFileSync('assets/data/update.js', 'utf8');
   vm.runInContext(source, context);
-  return vm.runInContext('({ fetchersLinux, createLinuxPhpApps, applyFetchedVersions, applyFallbackVersions, baseLinuxApps, baseWindowsApps, updatePlatformCatalog })', context);
+  return vm.runInContext('({ fetchersLinux, fetchersWindows, createLinuxPhpApps, applyFetchedVersions, applyFallbackVersions, baseLinuxApps, baseWindowsApps, updatePlatformCatalog })', context);
 }
 
 function response(data, { status = 200, next } = {}) {
@@ -108,6 +108,71 @@ for (const platform of ['Linux', 'Windows']) {
     assert.equal(redis.name, 'Redis');
     assert.equal(typeof redis.description, 'string');
     assert.ok(redis.description.trim());
+  });
+}
+
+const windowsPhpArchive = 'https://downloads.php.net/~windows/releases/archives/';
+const windowsPhp86Zip = 'php-8.6.1-nts-Win32-vs18-x64.zip';
+
+for (const platform of ['Linux', 'Windows']) {
+  test(`${platform} catalog discovers the stable PHP 8.6 runtime for installation`, async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'updater-php86-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const linux = platform === 'Linux';
+    const bundle = asset('8.6.1');
+    const u = updater(linux ? network([[release(1, [bundle, asset('8.5.14')])]]) : async (url) => {
+      assert.equal(url, windowsPhpArchive);
+      return { text: async () => [
+        windowsPhp86Zip,
+        'php-8.6.0-nts-Win32-vs18-x64.zip',
+        'php-8.6.2RC1-nts-Win32-vs18-x64.zip',
+        'php-8.6.2-Win32-vs18-x64.zip',
+        'php-8.6.2-nts-Win32-vs18-x86.zip',
+        'php-8.5.14-nts-Win32-vs17-x64.zip',
+      ].map((name) => `<a href="${name}">${name}</a>`).join('\n') };
+    }, dir);
+    const baseApps = linux ? u.baseLinuxApps : u.baseWindowsApps;
+    await u.updatePlatformCatalog({
+      platformName: platform,
+      baseApps: baseApps.filter((app) => app.id === 'php86'),
+      fetchers: linux ? u.fetchersLinux : u.fetchersWindows,
+      outputFileName: 'output.json',
+      existingFileName: 'absent.json',
+    });
+    const catalog = JSON.parse(fs.readFileSync(path.join(dir, 'output.json'), 'utf8'));
+    const app = catalog.apps.find((app) => app.id === 'php86');
+    assert.ok(app, 'Expected PHP 8.6 in the generated catalog');
+    assert.equal(app.name, 'PHP 8.6');
+    assert.equal(app.group_name, 'php');
+    assert.equal(app.exec_file, linux ? 'php-fpm' : 'php-cgi.exe');
+    assert.equal(app.cli_file, linux ? 'php' : 'php.exe');
+    assert.deepEqual(app.versions, {
+      '8.6.1': linux ? bundle.browser_download_url : windowsPhpArchive + windowsPhp86Zip,
+    });
+    if (linux) assert.deepEqual(app.sha256, { '8.6.1': digest });
+  });
+}
+
+for (const [file, windows] of [
+  ['apps.json', true], ['new-apps.json', true],
+  ['apps-linux.json', false], ['new-apps-linux.json', false],
+]) {
+  test(`${file} includes PHP 8.6 with platform-appropriate availability`, () => {
+    const catalog = JSON.parse(fs.readFileSync(path.join('assets/data', file), 'utf8'));
+    const app = catalog.apps.find((app) => app.id === 'php86');
+    assert.ok(app, 'Expected PHP 8.6 in the checked-in catalog');
+    assert.equal(app.exec_file, windows ? 'php-cgi.exe' : 'php-fpm');
+    assert.equal(app.cli_file, windows ? 'php.exe' : 'php');
+    for (const [version, url] of Object.entries(app.versions)) {
+      assert.match(version, /^8\.6\.\d+$/);
+      if (windows) {
+        assert.equal(url, `${windowsPhpArchive}php-${version}-nts-Win32-vs18-x64.zip`);
+      } else {
+        assert.ok(url.startsWith(`https://github.com/${repo}/releases/download/`));
+        assert.match(url, /\/php-8\.6\.\d+-musl-dynamic-x86_64-[a-f0-9]{16}\.tar\.gz$/);
+      }
+    }
+    if (windows) assert.ok(Object.keys(app.versions).length > 0, 'Expected an installable Windows build');
   });
 }
 

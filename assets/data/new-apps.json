@@ -743,6 +743,22 @@
       }
     },
     {
+      "id": "php86",
+      "name": "PHP 8.6",
+      "description": "Hypertext Preprocessor v8.6",
+      "category": "runtime",
+      "group_name": "php",
+      "exec_file": "php-cgi.exe",
+      "cli_file": "php.exe",
+      "prefix": "8.6",
+      "versions": {
+        "8.6.1": "https://downloads.php.net/~windows/releases/archives/php-8.6.1-nts-Win32-vs18-x64.zip"
+      },
+      "sha256": {
+        "8.6.1": "48dc7691fd204713785e348f1556abf799524ef53694d5b237de388342dbe397"
+      }
+    },
+    {
       "id": "php85",
       "name": "PHP 8.5",
       "description": "Hypertext Preprocessor v8.5",

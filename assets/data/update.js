@@ -948,7 +948,7 @@ const fetchersLinux = {
 
 // === CẤU TRÚC DANH MỤC GỐC WINDOWS & LINUX ===
 
-const PHP_VERSIONS = ["8.5", "8.4", "8.3", "8.2"];
+const PHP_VERSIONS = ["8.6", "8.5", "8.4", "8.3", "8.2"];
 
 function createWindowsPhpApps(versions) {
   return versions.map((ver) => ({

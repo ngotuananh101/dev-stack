@@ -117,7 +117,10 @@ void main() {
   test('PHP archive definitions use unversioned bundle launchers', () async {
     final apps = await loadApps();
     final php = apps.where((a) => a['group_name'] == 'php');
-    expect(php.length, 4);
+    expect(
+      php.map((app) => app['id']),
+      unorderedEquals(['php82', 'php83', 'php84', 'php85', 'php86']),
+    );
     for (final app in php) {
       expect(app['exec_file'], 'php-fpm');
       expect(app['cli_file'], 'php');
