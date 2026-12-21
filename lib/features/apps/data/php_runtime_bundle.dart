@@ -4,6 +4,30 @@ import 'dart:io';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:path/path.dart' as p;
 
+/// Shared by the settings editor and the version-swap migration. Match one
+/// active directive at a time, without consuming adjacent lines or comments.
+abstract final class PhpIniModules {
+  static final directive = RegExp(
+    r'''^[ \t]*(?:extension|zend_extension)[ \t]*=[ \t]*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^;\r\n]+?))[ \t]*(?=;|$)''',
+    multiLine: true,
+    caseSensitive: false,
+  );
+
+  static String value(Match match) =>
+      (match[1] ?? match[2] ?? match[3]!).trim();
+
+  static String name(Match match) =>
+      value(match)
+          .split(RegExp(r'[\\/]'))
+          .last
+          .toLowerCase()
+          .replaceFirst(RegExp(r'\.(?:dll|so)$'), '')
+          .replaceFirst(RegExp(r'^php_'), '');
+
+  static Set<String> active(String text) =>
+      directive.allMatches(text).map(name).toSet();
+}
+
 class PhpSharedModule {
   final String name;
   final String directive;

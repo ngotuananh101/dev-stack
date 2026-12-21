@@ -27,6 +27,7 @@ import '../../../core/config/webserver_bind_policy.dart';
 import '../../../core/services/ssl_service.dart';
 import '../../../core/services/path_service.dart';
 import '../../../core/services/linux_distro_resolver.dart';
+import 'app_update_settings.dart';
 import 'php_runtime_bundle.dart';
 import 'runtime_bundle.dart';
 import 'runtime_sdk_config.dart';
@@ -398,10 +399,13 @@ class AppInstallerService {
       }
 
       // Step 6: Post-installation configurations
+      final settings = await AppUpdateSettings.capture(app, installPath);
       await _configureDatabases(app, version, installPath, onProgress, logInfo);
       await _configureRuntimes(app, installPath, onProgress, logInfo);
       await _configureStorages(app, installPath, onProgress, logInfo);
       await _configureServices(app, installPath, onProgress, logInfo);
+      // Fail before the workflow persists the new version or deletes the old one.
+      await settings?.restore(app, version, installPath, logInfo);
 
       logInfo('Successfully installed ${app.name} to $installPath');
       onProgress?.call(1.0, 'Completed');

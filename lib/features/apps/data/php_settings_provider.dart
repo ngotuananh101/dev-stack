@@ -62,13 +62,13 @@ class PhpSettings extends _$PhpSettings {
         : null;
     if (bundle != null) {
       final content = iniContent ?? await readPhpIni(app);
-      final common = _activeBundleModules(content);
+      final common = PhpIniModules.active(content);
       final active = {...common};
       for (final file in Directory(
         bundle.pathFor('fpm_scan_dir'),
       ).listSync().whereType<File>()) {
         if (file.path.endsWith('.ini')) {
-          active.addAll(_activeBundleModules(await file.readAsString()));
+          active.addAll(PhpIniModules.active(await file.readAsString()));
         }
       }
       final extensions = bundle.sharedModules
@@ -195,7 +195,7 @@ class PhpSettings extends _$PhpSettings {
         );
       }
       final common = await File(bundle.pathFor('php_ini')).readAsString();
-      if (_activeBundleModules(common).contains(module.name)) {
+      if (PhpIniModules.active(common).contains(module.name)) {
         throw StateError(
           'Remove the ${module.name} directive from php.ini before using the extension toggle.',
         );
@@ -269,26 +269,5 @@ class PhpSettings extends _$PhpSettings {
 
     await BackgroundProcess.writeStringElevated(file.path, content);
     return null;
-  }
-
-  Set<String> _activeBundleModules(String content) {
-    final modules = <String>{};
-    final directive = RegExp(
-      r'''^\s*(?:extension|zend_extension)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^;\r\n]+))\s*(?:;.*)?$''',
-      multiLine: true,
-      caseSensitive: false,
-    );
-    for (final match in directive.allMatches(content)) {
-      final value = (match.group(1) ?? match.group(2) ?? match.group(3)!)
-          .trim();
-      final name = value
-          .split(RegExp(r'[\\/]'))
-          .last
-          .toLowerCase()
-          .replaceFirst(RegExp(r'\.(?:dll|so)$'), '')
-          .replaceFirst(RegExp(r'^php_'), '');
-      modules.add(name);
-    }
-    return modules;
   }
 }
