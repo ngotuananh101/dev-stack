@@ -9,6 +9,7 @@ import '../../domain/site_model.dart';
 import '../../domain/site_php_option.dart';
 import '../../domain/site_validators.dart';
 import '../providers/sites_controller.dart';
+import '../../../../shared/widgets/app_browse_button.dart';
 import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/app_modal_header.dart';
 import '../../../../shared/widgets/app_text_field.dart';
@@ -324,16 +325,7 @@ class _AddSiteModalState extends ConsumerState<AddSiteModal> {
                                 ),
                               ),
                               const SizedBox(width: 12),
-                              AppButton(
-                                label: '',
-                                style: AppButtonStyle.secondary,
-                                height: kMinInteractiveDimension,
-                                icon: const Icon(
-                                  LucideIcons.folderOpen,
-                                  size: 18,
-                                ),
-                                onPressed: _pickDirectory,
-                              ),
+                              AppBrowseButton(onPressed: _pickDirectory),
                             ],
                           ),
                           const SizedBox(height: 20),

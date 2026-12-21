@@ -9,6 +9,7 @@ import '../../domain/site_model.dart';
 import '../../domain/site_validators.dart';
 import '../providers/sites_controller.dart';
 import '../site_editor_options.dart';
+import '../../../../shared/widgets/app_browse_button.dart';
 import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/app_icon_button.dart';
 import '../../../../shared/widgets/app_modal_header.dart';
@@ -359,13 +360,7 @@ class _GeneralTabState extends ConsumerState<_GeneralTab> {
                           ),
                         ),
                         const SizedBox(width: 12),
-                        AppButton(
-                          style: AppButtonStyle.secondary,
-                          height: kMinInteractiveDimension,
-                          icon: const Icon(LucideIcons.folderOpen, size: 18),
-                          onPressed: _pickDirectory,
-                          label: '',
-                        ),
+                        AppBrowseButton(onPressed: _pickDirectory),
                       ],
                     ),
                     const SizedBox(height: 20),

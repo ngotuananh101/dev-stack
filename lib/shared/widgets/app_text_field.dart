@@ -1,9 +1,18 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_radius.dart';
 import '../../core/theme/app_text_size.dart';
 
 class AppTextField extends StatelessWidget {
+  /// Match Material's prefix icon constraints, excluding validation text.
+  static double iconFieldHeight(BuildContext context) => Theme.of(context)
+      .visualDensity
+      .effectiveConstraints(
+        const BoxConstraints(minHeight: kMinInteractiveDimension),
+      )
+      .minHeight;
+
   final TextEditingController? controller;
   final String? hint;
   final IconData? prefixIcon;

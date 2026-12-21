@@ -10,6 +10,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_size.dart';
 import '../../../../shared/utils/app_dialogs.dart';
 import '../../../../shared/utils/modal_sizing.dart';
+import '../../../../shared/widgets/app_browse_button.dart';
 import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/app_modal_header.dart';
 import '../../../../shared/widgets/app_text_field.dart';
@@ -303,13 +304,7 @@ class _CronFormModalState extends ConsumerState<CronFormModal> {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          AppButton(
-                            label: 'Browse',
-                            style: AppButtonStyle.secondary,
-                            height: kMinInteractiveDimension,
-                            icon: const Icon(LucideIcons.folderOpen, size: 14),
-                            onPressed: _pickDirectory,
-                          ),
+                          AppBrowseButton(onPressed: _pickDirectory),
                         ],
                       ),
                       const SizedBox(height: 18),

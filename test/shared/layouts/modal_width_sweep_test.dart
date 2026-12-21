@@ -146,52 +146,67 @@ void main() {
   };
 
   for (final name in ['add site', 'edit site', 'cron form', 'program form']) {
-    testWidgets('the $name folder button aligns with its directory field', (
-      tester,
-    ) async {
-      setWindow(tester, const Size(1000, 800));
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appDatabaseProvider.overrideWithValue(db),
-            ...siteRuntimeOverrides(),
-            ..._modalProjections(),
-          ],
-          child: MaterialApp(
-            theme: AppTheme.darkTheme,
-            home: Scaffold(body: modals[name]!()),
+    testWidgets(
+      'the $name folder button aligns with its directory field',
+      (tester) async {
+        setWindow(tester, const Size(1000, 800));
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              ...siteRuntimeOverrides(),
+              ..._modalProjections(),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.darkTheme,
+              home: Scaffold(body: modals[name]!()),
+            ),
           ),
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 200));
-
-      final field = find.byWidgetPredicate(
-        (widget) =>
-            widget is AppTextField && widget.prefixIcon == LucideIcons.folder,
-      );
-      final button = find.ancestor(
-        of: find.byIcon(LucideIcons.folderOpen),
-        matching: find.byType(AppButton),
-      );
-      final fieldBefore = tester.getRect(field);
-      final buttonBefore = tester.getRect(button);
-      expect(buttonBefore.height, fieldBefore.height);
-      expect(buttonBefore.top, fieldBefore.top);
-
-      if (name != 'cron form') {
-        final invalidPath = name == 'program form' ? '/dev/null' : '';
-        await tester.enterText(field, invalidPath);
-        final formField = find.descendant(
-          of: field,
-          matching: find.byType(TextFormField),
         );
-        final state = tester.state<FormFieldState<String>>(formField);
-        expect(state.validate(), isFalse);
-        await tester.pumpAndSettle();
-        expect(tester.getSize(field).height, greaterThan(fieldBefore.height));
-        expect(tester.getRect(button), buttonBefore);
-      }
-    });
+        await tester.pump(const Duration(milliseconds: 200));
+
+        final field = find.byWidgetPredicate(
+          (widget) =>
+              widget is AppTextField && widget.prefixIcon == LucideIcons.folder,
+        );
+        final button = find.ancestor(
+          of: find.byIcon(LucideIcons.folderOpen),
+          matching: find.byType(AppButton),
+        );
+        final fieldBefore = tester.getRect(field);
+        final buttonBefore = tester.getRect(button);
+        expect(buttonBefore.height, fieldBefore.height);
+        expect(buttonBefore.top, fieldBefore.top);
+        final label = find.descendant(
+          of: button,
+          matching: find.text('Browse'),
+        );
+        expect(label, findsOneWidget);
+        expect(
+          tester.getRect(find.byIcon(LucideIcons.folderOpen)).right,
+          lessThan(tester.getRect(label).left),
+        );
+
+        if (name != 'cron form') {
+          final invalidPath = name == 'program form' ? '/dev/null' : '';
+          await tester.enterText(field, invalidPath);
+          final formField = find.descendant(
+            of: field,
+            matching: find.byType(TextFormField),
+          );
+          final state = tester.state<FormFieldState<String>>(formField);
+          expect(state.validate(), isFalse);
+          await tester.pumpAndSettle();
+          expect(tester.getSize(field).height, greaterThan(fieldBefore.height));
+          expect(tester.getRect(button), buttonBefore);
+        }
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.linux,
+        TargetPlatform.windows,
+      }),
+    );
   }
 
   for (final entry in modals.entries) {
