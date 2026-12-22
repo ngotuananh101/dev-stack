@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dev_stack/features/apps/data/app_installer_service.dart';
@@ -38,6 +39,7 @@ void main() {
       int exitCode = 0,
       bool isWindows = false,
       Object? error,
+      String output = 'Flutter 3.47.9',
     }) {
       return AppInstallerService.configureSdkRuntime(
         appId: appId,
@@ -45,22 +47,104 @@ void main() {
         isWindows: isWindows,
         logInfo: logs.add,
         setEnvVar: (name, value) async => envVars.add('$name=$value'),
-        addPathDir: (dir) async => pathDirs.add(dir),
-        run: (exe, args, {bool runInShell = false}) async {
-          commands.add((exe, args, runInShell));
-          if (error != null) throw error;
-          return ProcessResult(1, exitCode, 'Flutter 3.47.9', '');
+        addPathDir: (dir, {bool append = false}) async {
+          expect(append, pathDirs.isNotEmpty);
+          pathDirs.add(dir);
         },
+        run:
+            (
+              String exe,
+              List<String> args, {
+              bool runInShell = false,
+              Map<String, String>? environment,
+              Encoding stdoutEncoding = latin1,
+            }) async {
+              commands.add((exe, args, runInShell));
+              if (appId == 'go') {
+                expect(environment?['GOROOT'], installPath);
+                expect(environment?['GOTOOLCHAIN'], 'local');
+              }
+              if (error != null) throw error;
+              return ProcessResult(
+                1,
+                exitCode,
+                stdoutEncoding.decode(utf8.encode(output)),
+                '',
+              );
+            },
       );
     }
 
-    test('Go gets GOROOT and bin/ on PATH, and nothing runs', () async {
-      await configure('go', installWithLauncher('go'));
+    test('Go uses the installed SDK and first GOPATH for tools', () async {
+      await configure(
+        'go',
+        installWithLauncher('go'),
+        output: '{"GOBIN":"","GOPATH":"/home/test/go:/other"}',
+      );
 
       expect(envVars, ['GOROOT=${tempDir.path}']);
+      expect(pathDirs, [p.join(tempDir.path, 'bin'), '/home/test/go/bin']);
+      expect(commands.single.$1, p.join(tempDir.path, 'bin', 'go'));
+      expect(commands.single.$2, ['env', '-json', 'GOBIN', 'GOPATH']);
+      expect(commands.single.$3, isFalse);
+    });
+
+    test('Go prefers GOBIN without adding another bin suffix', () async {
+      await configure(
+        'go',
+        installWithLauncher('go'),
+        output: '{"GOBIN":"/custom tools","GOPATH":"/other"}',
+      );
+      expect(pathDirs, [p.join(tempDir.path, 'bin'), '/custom tools']);
+    });
+
+    test('Windows Go keeps drive letters when splitting GOPATH', () async {
+      await configure(
+        'go',
+        installWithLauncher('go.exe'),
+        isWindows: true,
+        output: r'{"GOBIN":"","GOPATH":"C:\\first;D:\\second"}',
+      );
+      expect(pathDirs.last, r'C:\first\bin');
+      expect(commands.single.$1, p.join(tempDir.path, 'bin', 'go.exe'));
+      expect(commands.single.$3, isFalse);
+    });
+
+    test('Windows decodes Go JSON as UTF-8 regardless of code page', () async {
+      await configure(
+        'go',
+        installWithLauncher('go.exe'),
+        isWindows: true,
+        output: r'{"GOBIN":"C:\\Dự án\\bin","GOPATH":"C:\\other"}',
+      );
+      expect(pathDirs.last, r'C:\Dự án\bin');
+    });
+
+    for (final output in [
+      'bad JSON',
+      '{}',
+      '{"GOPATH":"/other"}',
+      '{"GOBIN":null,"GOPATH":"/other"}',
+      '{"GOBIN":"","GOPATH":"relative"}',
+      '{"GOBIN":"/bad:/extra"}',
+      r'{"GOBIN":"/bad\nline"}',
+    ]) {
+      test('Go skips invalid tools path: $output', () async {
+        await configure('go', installWithLauncher('go'), output: output);
+        expect(pathDirs, [p.join(tempDir.path, 'bin')]);
+        expect(logs, contains(startsWith('Warning:')));
+      });
+    }
+
+    test('failed go env leaves SDK on PATH and ignores stdout', () async {
+      await configure(
+        'go',
+        installWithLauncher('go'),
+        exitCode: 1,
+        output: '{"GOBIN":"/unused"}',
+      );
       expect(pathDirs, [p.join(tempDir.path, 'bin')]);
-      expect(commands, isEmpty);
-      expect(logs.any((l) => l.contains('go, gofmt')), isTrue);
+      expect(logs, contains(startsWith('Warning:')));
     });
 
     test('Flutter gets bin/ on PATH and runs its launcher once', () async {

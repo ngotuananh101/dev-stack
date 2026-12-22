@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:dev_stack/core/services/log_service.dart';
 import 'package:dev_stack/core/services/path_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -151,6 +152,32 @@ void main() {
         ).allMatches(await bashrc.readAsString()).length;
         expect(count, equals(1));
       },
+    );
+
+    test(
+      'tools append once across installs and shell profile reloads',
+      () async {
+        const tools = r"/home/test's tools/$HOME/[bin]";
+        final profile = File(p.join(tempDir.path, '.profile'));
+        await profile.writeAsString('# user profile');
+        for (var i = 0; i < 2; i++) {
+          await pathService.ensureLinuxProfilePath(
+            homeDir: tempDir.path,
+            binDirOverride: tools,
+            append: true,
+          );
+        }
+        final result = await Process.run(
+          '/bin/sh',
+          ['-c', r'. "$1"; . "$1"; printf "%s" "$PATH"', 'sh', profile.path],
+          environment: {'PATH': '/usr/bin'},
+          includeParentEnvironment: false,
+        );
+        expect(result.exitCode, 0, reason: result.stderr.toString());
+        expect(result.stdout, '/usr/bin:$tools');
+        expect(await profile.readAsLines(), hasLength(2));
+      },
+      skip: Platform.isWindows,
     );
 
     test(

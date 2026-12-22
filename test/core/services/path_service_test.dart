@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:dev_stack/core/services/log_service.dart';
 import 'package:dev_stack/core/services/path_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -423,6 +424,21 @@ void main() {
         calls[1].env?['DEVSTACK_SETVALUE'],
         equals(r'C:\Existing;C:\Ponta\apps\pyenv\latest\bin'),
       );
+    });
+
+    test('Windows keeps one tools directory across SDK updates', () async {
+      var path = r'C:\Existing';
+      final service = PathService(
+        LogService(),
+        platformIsWindows: () => true,
+        runProcess: (exe, args, {environment}) async {
+          if (environment != null) path = environment['DEVSTACK_SETVALUE']!;
+          return ProcessResult(1234, 0, path, '');
+        },
+      );
+      await service.addRawPathToUserPath(r'C:\Go Tools\bin');
+      await service.addRawPathToUserPath('c:/go tools/bin/');
+      expect(path, r'C:\Existing;C:\Go Tools\bin');
     });
 
     test('removeRawPathFromUserPath removes targeted path from PATH', () async {

@@ -755,10 +755,16 @@ class AppInstallerService {
     required bool isWindows,
     required void Function(String) logInfo,
     required Future<void> Function(String, String) setEnvVar,
-    required Future<void> Function(String) addPathDir,
-    Future<ProcessResult> Function(String, List<String>, {bool runInShell})
+    required Future<void> Function(String, {bool append}) addPathDir,
+    Future<ProcessResult> Function(
+          String,
+          List<String>, {
+          bool runInShell,
+          Map<String, String>? environment,
+          Encoding stdoutEncoding,
+        })
         run =
-        _runProcess,
+        Process.run,
   }) async {
     final config = RuntimeSdkConfig.forApp(appId, installPath);
     if (config == null) return;
@@ -775,6 +781,36 @@ class AppInstallerService {
       'bin',
       RuntimeSdkConfig.launcherFile(appId, isWindows: isWindows) ?? appId,
     );
+    if (appId == 'go') {
+      logInfo('${config.shims.join(", ")} added to PATH.');
+      try {
+        // Profile updates do not replace this process's previous GOROOT.
+        final result = await run(
+          launcher,
+          const ['env', '-json', 'GOBIN', 'GOPATH'],
+          environment: {...config.envVars, 'GOTOOLCHAIN': 'local'},
+          stdoutEncoding: utf8,
+        );
+        if (result.exitCode != 0) {
+          logInfo(
+            'Warning: go env exited with ${result.exitCode}; skipping Go tools PATH.',
+          );
+          return;
+        }
+        final dir = RuntimeSdkConfig.goToolsDir(
+          jsonDecode(result.stdout as String) as Map<String, dynamic>,
+          isWindows: isWindows,
+        );
+        if (dir == null) {
+          logInfo('Warning: go env returned no valid Go tools directory.');
+        } else {
+          await addPathDir(dir, append: true);
+        }
+      } catch (e) {
+        logInfo('Warning: could not configure Go tools PATH: $e');
+      }
+      return;
+    }
     final warmup = RuntimeSdkConfig.warmupCommand(
       appId,
       launcher,
@@ -812,14 +848,6 @@ class AppInstallerService {
       logInfo('Warning: could not start $appId: $e');
     }
   }
-
-  /// Default launcher runner; named so tests can inject one without
-  /// reimplementing [Process.run]'s optional arguments.
-  static Future<ProcessResult> _runProcess(
-    String executable,
-    List<String> arguments, {
-    bool runInShell = false,
-  }) => Process.run(executable, arguments, runInShell: runInShell);
 
   /// Reverses [configureSdkRuntime] when the SDK is uninstalled.
   ///

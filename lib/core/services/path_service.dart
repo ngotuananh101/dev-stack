@@ -284,6 +284,14 @@ class PathService {
     return 'export PATH="$binDir:\$PATH"';
   }
 
+  // A login shell can source more than one profile. Match whole entries
+  // at runtime, with the directory quoted literally in both shell contexts.
+  static String _linuxAppendLine(String dir) {
+    final quoted = shellSingleQuote(dir);
+    return 'case ":\${PATH-}:" in *:$quoted:*) ;; '
+        '*) export PATH="\${PATH:+\$PATH:}"$quoted ;; esac';
+  }
+
   /// Checks if [binDir] is already exported in the given shell profile [content].
   /// Ignores commented lines starting with '#'.
   static bool isBinInProfileContent(String content, String binDir) {
@@ -413,12 +421,15 @@ class PathService {
   Future<void> ensureLinuxProfilePath({
     String? homeDir,
     String? binDirOverride,
+    bool append = false,
   }) async {
     final home = homeDir ?? Platform.environment['HOME'] ?? '';
     if (home.isEmpty) return;
 
     final targetBinDir = binDirOverride ?? binDir;
-    final exportLine = linuxProfileExportLine(targetBinDir);
+    final exportLine = append
+        ? _linuxAppendLine(targetBinDir)
+        : linuxProfileExportLine(targetBinDir);
     final profilePaths = linuxShellProfilePaths(home);
 
     bool modifiedAny = false;
@@ -426,7 +437,10 @@ class PathService {
       final file = File(profilePath);
       if (file.existsSync()) {
         final content = await file.readAsString();
-        if (!isBinInProfileContent(content, targetBinDir)) {
+        final present = append
+            ? content.split('\n').contains(exportLine)
+            : isBinInProfileContent(content, targetBinDir);
+        if (!present) {
           final prefix = (content.isNotEmpty && !content.endsWith('\n'))
               ? '\n'
               : '';
@@ -556,10 +570,13 @@ class PathService {
   }
 
   /// Thêm một đường dẫn trực tiếp vào User PATH
-  Future<void> addRawPathToUserPath(String pathToAdd) async {
+  Future<void> addRawPathToUserPath(
+    String pathToAdd, {
+    bool append = false,
+  }) async {
     try {
       if (!_isWindows()) {
-        await ensureLinuxProfilePath(binDirOverride: pathToAdd);
+        await ensureLinuxProfilePath(binDirOverride: pathToAdd, append: append);
         return;
       }
 
@@ -577,9 +594,7 @@ class PathService {
       final currentPath = result.stdout.toString().trim();
       final paths = currentPath.split(';');
 
-      if (!paths.any(
-        (p) => p.trim().toLowerCase() == pathToAdd.toLowerCase(),
-      )) {
+      if (!paths.any((entry) => p.windows.equals(entry.trim(), pathToAdd))) {
         _logger.info('Adding $pathToAdd to User PATH...');
         final newPath = currentPath.isEmpty
             ? pathToAdd

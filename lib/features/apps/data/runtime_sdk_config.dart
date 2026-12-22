@@ -1,3 +1,5 @@
+import 'package:path/path.dart' as p;
+
 /// Post-install wiring for SDK-style runtimes whose archives are not
 /// self-configuring.
 ///
@@ -115,6 +117,26 @@ class RuntimeSdkConfig {
       default:
         return null;
     }
+  }
+
+  /// Unlike SDK-owned bin directories, this directory survives uninstall.
+  static String? goToolsDir(
+    Map<String, dynamic> env, {
+    required bool isWindows,
+  }) {
+    final paths = isWindows ? p.windows : p.posix;
+    final separator = isWindows ? ';' : ':';
+    final bin = env['GOBIN'];
+    if (bin is! String) return null;
+    final root = bin.isNotEmpty
+        ? bin
+        : (env['GOPATH'] as String? ?? '').split(separator).first;
+    if (!paths.isAbsolute(root) ||
+        root.contains(separator) ||
+        root.contains(RegExp(r'[\x00\r\n]'))) {
+      return null;
+    }
+    return bin.isNotEmpty ? bin : paths.join(root, 'bin');
   }
 
   static String _binDir(String installPath) {
