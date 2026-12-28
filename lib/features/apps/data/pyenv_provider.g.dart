@@ -19,7 +19,7 @@ final class PyenvProvider extends $AsyncNotifierProvider<Pyenv, PyenvState> {
         argument: null,
         retry: null,
         name: r'pyenvProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -32,7 +32,7 @@ final class PyenvProvider extends $AsyncNotifierProvider<Pyenv, PyenvState> {
   Pyenv create() => Pyenv();
 }
 
-String _$pyenvHash() => r'ff6d7168a6fe08b34444693a6cc79a8cb1707860';
+String _$pyenvHash() => r'284ae6608198d9797da61567c160ff36b9b12b0b';
 
 abstract class _$Pyenv extends $AsyncNotifier<PyenvState> {
   FutureOr<PyenvState> build();

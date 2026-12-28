@@ -1,9 +1,12 @@
 import 'dart:io';
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+
 import 'apps_provider.dart';
 import '../domain/app_model.dart';
+
 import 'package:dev_stack/core/services/log_service.dart';
 
 part 'pyenv_provider.g.dart';
@@ -15,7 +18,9 @@ class PyenvState {
   PyenvState({required this.installedVersions, this.activeVersion});
 }
 
-@riverpod
+// Keep alive: the adapter reads this notifier transiently across asynchronous
+// shell calls, so auto-disposal would tear down its `ref` between reads.
+@Riverpod(keepAlive: true)
 class Pyenv extends _$Pyenv {
   @override
   Future<PyenvState> build() async {

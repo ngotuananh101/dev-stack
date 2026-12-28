@@ -1,8 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../../../../core/services/log_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_size.dart';
+import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/app_icon_button.dart';
 import '../../../../shared/widgets/app_modal_header.dart';
 import '../../../../shared/utils/app_dialogs.dart';
@@ -25,6 +28,7 @@ class _PyenvManageModalState extends ConsumerState<PyenvManageModal> {
   String? _installingVersion;
   List<String> _installableVersions = [];
   bool _isLoadingVersions = false;
+  String? _versionsError;
 
   @override
   void initState() {
@@ -33,19 +37,28 @@ class _PyenvManageModalState extends ConsumerState<PyenvManageModal> {
   }
 
   Future<void> _loadInstallableVersions() async {
-    setState(() => _isLoadingVersions = true);
+    setState(() {
+      _isLoadingVersions = true;
+      _versionsError = null;
+    });
     try {
       final versions = await ref
           .read(appCatalogControllerProvider)
           .getInstallablePyenvVersions();
-      if (mounted) {
-        setState(() {
-          _installableVersions = versions;
-          _isLoadingVersions = false;
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _installableVersions = versions;
+        _isLoadingVersions = false;
+      });
     } catch (e) {
-      if (mounted) setState(() => _isLoadingVersions = false);
+      if (!mounted) return;
+      ref
+          .read(logServiceProvider)
+          .error('Failed to load installable Python versions: $e');
+      setState(() {
+        _versionsError = e.toString();
+        _isLoadingVersions = false;
+      });
     }
   }
 
@@ -156,7 +169,11 @@ class _PyenvManageModalState extends ConsumerState<PyenvManageModal> {
               );
             },
             loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, _) => Center(child: Text('Error: $e')),
+            error: (e, _) => _buildErrorState(
+              title: 'Failed to load installed versions',
+              message: e.toString(),
+              onRetry: () => ref.invalidate(appPyenvStateProvider),
+            ),
           ),
         ),
       ],
@@ -205,8 +222,28 @@ class _PyenvManageModalState extends ConsumerState<PyenvManageModal> {
           ),
         ),
         Expanded(
-          child: _isLoadingVersions && _installableVersions.isEmpty
+          child: _versionsError != null
+              ? _buildErrorState(
+                  title: 'Failed to load versions',
+                  message: _versionsError!,
+                  onRetry: _loadInstallableVersions,
+                )
+              : _isLoadingVersions && _installableVersions.isEmpty
               ? const Center(child: CircularProgressIndicator())
+              : _installableVersions.isEmpty
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text(
+                      'No versions available to install',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: AppTextSize.xs,
+                      ),
+                    ),
+                  ),
+                )
               : ListView.builder(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   itemCount: _installableVersions.length,
@@ -222,6 +259,58 @@ class _PyenvManageModalState extends ConsumerState<PyenvManageModal> {
                 ),
         ),
       ],
+    );
+  }
+
+  Widget _buildErrorState({
+    required String title,
+    required String message,
+    required VoidCallback onRetry,
+  }) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.error_outline_rounded,
+              size: 48,
+              color: AppColors.error.withValues(alpha: 0.7),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: AppTextSize.xs,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Flexible(
+              child: SingleChildScrollView(
+                child: Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: AppTextSize.xs,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            AppButton(
+              onPressed: onRetry,
+              style: AppButtonStyle.outline,
+              label: 'Retry',
+              icon: const Icon(Icons.refresh, size: 16),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -355,9 +444,9 @@ class _PyenvManageModalState extends ConsumerState<PyenvManageModal> {
 
   Future<void> _uninstall(String version) async {
     try {
-      await ref.read(appCatalogControllerProvider).uninstallPyenvVersion(
-        version,
-      );
+      await ref
+          .read(appCatalogControllerProvider)
+          .uninstallPyenvVersion(version);
     } catch (e) {
       if (mounted) {
         AppDialogs.showError(context, title: 'Uninstall failed', message: '$e');
@@ -367,9 +456,9 @@ class _PyenvManageModalState extends ConsumerState<PyenvManageModal> {
 
   Future<void> _setGlobal(String version) async {
     try {
-      await ref.read(appCatalogControllerProvider).setGlobalPyenvVersion(
-        version,
-      );
+      await ref
+          .read(appCatalogControllerProvider)
+          .setGlobalPyenvVersion(version);
       if (mounted) {
         AppDialogs.showToast(context, 'Set Python $version as global');
       }
