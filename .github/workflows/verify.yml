@@ -35,8 +35,10 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
-          flutter-version: '3.50.0'
-          channel: 'stable'
+          # Temporary: beta 3.52.0-0.2.pre has the Wayland subsurface fix
+          # (flutter#197829) for the blank window on tray restore.
+          flutter-version: '3.52.0-0.2.pre'
+          channel: 'beta'
           cache: true
 
       - name: Install dependencies
