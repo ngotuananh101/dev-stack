@@ -184,8 +184,6 @@ jobs:
             ninja-build \
             pkg-config \
             libgtk-3-dev \
-            liblzma-dev \
-            libayatana-appindicator3-dev \
             curl \
             file \
             zip \
@@ -402,8 +400,6 @@ jobs:
               --description "Local development stack for Web & Databases" \
               --license "MIT" \
               --depends "libgtk-3-0 | libgtk-3-0t64" \
-              --depends libayatana-appindicator3-0.1 \
-              --depends liblzma5 \
               --after-install packaging/linux/postinstall.sh \
               -C dist/staging/dev_stack \
               -p dist/dev-stack-linux-x64.deb
@@ -433,8 +429,6 @@ jobs:
               --description "Local development stack for Web & Databases" \
               --license "MIT" \
               --depends gtk3 \
-              --depends libayatana-appindicator-gtk3 \
-              --depends xz-libs \
               --after-install packaging/linux/postinstall.sh \
               -C dist/staging/dev_stack \
               -p dist/dev-stack-linux-x64.rpm

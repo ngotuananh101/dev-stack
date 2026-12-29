@@ -129,7 +129,7 @@
 
 - **Flutter SDK**: **3.50.0 or later** on the stable channel, with **Dart 3.14.0 or later** (before Dart 4).
 - **Windows**: Visual Studio 2022 with the "Desktop development with C++" workload.
-- **Linux**: `clang`, `cmake`, `ninja-build`, `pkg-config`, `libgtk-3-dev`, `liblzma-dev`, `libayatana-appindicator3-dev`. Folder selection requires an XDG desktop portal backend that supports `FileChooser`.
+- **Linux**: `clang`, `cmake`, `ninja-build`, `pkg-config`, `libgtk-3-dev`. Folder selection requires an XDG desktop portal backend that supports `FileChooser`.
 - **Optional on Linux**: `nss-tools`/`libnss3-tools` (the `certutil` binary mkcert needs so Firefox and Chrome trust the local CA). The app offers to install it when it is missing.
 
 ### Building & Running from Source

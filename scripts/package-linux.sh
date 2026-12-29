@@ -6,11 +6,6 @@ ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 cd "${ROOT_DIR}"
 
-# Support Ayatana pkg-config fallback if extracted in /tmp
-if [[ -d "/tmp/ayatana/root/usr/lib64/pkgconfig" ]]; then
-  export PKG_CONFIG_PATH="/tmp/ayatana/root/usr/lib64/pkgconfig:${PKG_CONFIG_PATH}"
-fi
-
 echo "Collecting build metadata..."
 dart run scripts/gen_build_info.dart
 
@@ -30,13 +25,6 @@ mkdir -p "${APPDIR}"
 
 # Copy bundle contents
 cp -r build/linux/x64/release/bundle/* "${APPDIR}/"
-
-# Bundle Ayatana & dbusmenu shared libraries if available on host system
-for libpath in /usr/lib64/libayatana* /usr/lib64/libdbusmenu* /usr/lib/x86_64-linux-gnu/libayatana* /usr/lib/x86_64-linux-gnu/libdbusmenu*; do
-  if [[ -e "$libpath" ]]; then
-    cp -P "$libpath" "${APPDIR}/lib/" 2>/dev/null || true
-  fi
-done
 
 # Setup AppDir desktop & icon
 cp assets/images/icon.png "${APPDIR}/com.ponta.dev_stack.png"
