@@ -130,6 +130,7 @@
 - **Flutter SDK**: **3.50.0 or later** on the stable channel, with **Dart 3.14.0 or later** (before Dart 4).
 - **Windows**: Visual Studio 2022 with the "Desktop development with C++" workload.
 - **Linux**: `clang`, `cmake`, `ninja-build`, `pkg-config`, `libgtk-3-dev`. Folder selection requires an XDG desktop portal backend that supports `FileChooser`.
+- **Linux PHP**: The first build downloads SHA-256-pinned [patchelf 0.18.0](https://github.com/NixOS/patchelf) and builds it as a separate executable. Its GPL license, source archive and build recipe ship in `data/licenses/patchelf`. Ponta uses it to point `PHP_BINARY` at the bundle's own musl loader on install, startup and base-directory changes. No system musl or patchelf installation is required.
 - **Optional on Linux**: `nss-tools`/`libnss3-tools` (the `certutil` binary mkcert needs so Firefox and Chrome trust the local CA). The app offers to install it when it is missing.
 
 ### Building & Running from Source
@@ -239,6 +240,7 @@ lib/
 `dev-stack` enforces strict Test-Driven Development (TDD) standards:
 
 - **Verify workflow**: Runs the architecture checker, `flutter analyze --no-pub`, and the full Flutter test suite on Linux.
+- **Linux PHP child-process tests**: Verify builds the private helper. For local tests without `/usr/bin/patchelf`, pass `--dart-define=PONTA_PATCHELF="$PWD/build/linux/x64/release/bundle/libexec/patchelf"` to `flutter test` after a Linux release build.
 - **Opt-in SDK fixtures**: The Go, Java, and Flutter archive tests skip unless `GO_SDK_ARCHIVE`, `JAVA_SDK_ARCHIVE`, or `FLUTTER_SDK_ARCHIVE` is set, respectively.
 - **Test coverage**:
   - Unit tests for all Webserver Config Builders (Nginx, Apache, Caddy).

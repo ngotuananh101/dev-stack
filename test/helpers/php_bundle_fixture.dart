@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
@@ -12,6 +13,7 @@ Directory createPhpBundleFixture(Directory parent) {
     'etc/cli/conf.d',
     'etc/fpm/conf.d',
     'lib/php/extensions',
+    'lib/musl',
   ]) {
     Directory(p.join(root.path, dir)).createSync(recursive: true);
   }
@@ -20,16 +22,15 @@ Directory createPhpBundleFixture(Directory parent) {
     'bin/php-fpm',
     'libexec/php',
     'libexec/php-fpm',
+    'lib/musl/ld-musl-x86_64.so.1',
   ]) {
     File(p.join(root.path, file)).writeAsStringSync('#!/bin/sh\nexit 0\n');
   }
-  File(
-    p.join(root.path, 'etc/php.ini'),
-  ).writeAsStringSync('memory_limit = 128M\n;openssl.cafile =\n');
+  File(p.join(root.path, 'etc/php.ini'))
+      .writeAsStringSync('memory_limit = 128M\n;openssl.cafile =\n');
   final bytes = utf8.encode('fixture module');
-  File(
-    p.join(root.path, 'lib/php/extensions/redis.so'),
-  ).writeAsBytesSync(bytes);
+  File(p.join(root.path, 'lib/php/extensions/redis.so'))
+      .writeAsBytesSync(bytes);
   File(p.join(root.path, 'bin/php-ext')).writeAsStringSync(r'''#!/bin/sh
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -58,6 +59,7 @@ done
       'fpm': 'bin/php-fpm',
       'extension_manager': 'bin/php-ext',
       'cli_binary': 'libexec/php',
+      'musl_loader': 'lib/musl/ld-musl-x86_64.so.1',
       'fpm_binary': 'libexec/php-fpm',
       'php_ini': 'etc/php.ini',
       'cli_scan_dir': 'etc/cli/conf.d',
@@ -74,9 +76,8 @@ done
       },
     ],
   };
-  File(
-    p.join(root.path, 'manifest.json'),
-  ).writeAsStringSync(jsonEncode(manifest));
+  File(p.join(root.path, 'manifest.json'))
+      .writeAsStringSync(jsonEncode(manifest));
   return root;
 }
 

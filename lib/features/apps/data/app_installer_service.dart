@@ -28,6 +28,7 @@ import '../../../core/services/ssl_service.dart';
 import '../../../core/services/path_service.dart';
 import '../../../core/services/linux_distro_resolver.dart';
 import 'app_update_settings.dart';
+import 'php_cli_interpreter.dart';
 import 'php_runtime_bundle.dart';
 import 'runtime_bundle.dart';
 import 'runtime_sdk_config.dart';
@@ -913,6 +914,7 @@ class AppInstallerService {
       throw const FormatException('Missing portable PHP manifest.');
     }
     await bundle.validateInstallation(version);
+    await PhpCliInterpreter.ensure(bundle);
     for (final key in [
       'cli',
       'fpm',

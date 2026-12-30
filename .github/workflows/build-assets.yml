@@ -219,6 +219,9 @@ jobs:
       - name: Verify bundled SQLite on Linux
         run: |
           BUNDLE_DIR="$PWD/build/linux/x64/release/bundle"
+          "$BUNDLE_DIR/libexec/patchelf" --version
+          test -s "$BUNDLE_DIR/data/licenses/patchelf/COPYING"
+          test -s "$BUNDLE_DIR/data/licenses/patchelf/patchelf-0.18.0.tar.gz"
           test -f "$BUNDLE_DIR/lib/libsqlite3.so"
           if find "$BUNDLE_DIR" -type f -iname '*isar*' | grep -q .; then
             printf '%s\n' 'Unexpected legacy database native asset' >&2

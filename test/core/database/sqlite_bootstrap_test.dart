@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dev_stack/core/config/app_config.dart';
@@ -151,6 +152,28 @@ void main() {
         db.select('SELECT count(*) AS n FROM app_settings').single['n'],
         1,
       );
+    },
+  );
+
+  test(
+    'closing during async profile setup never publishes the connection',
+    () async {
+      final started = Completer<AppDatabase>();
+      final ready = Completer<void>();
+      final session = DatabaseBootstrap(
+        supportDirectory: () async => support,
+        defaultBaseDir: support.path,
+        initializeProfile: (db) async {
+          started.complete(db);
+          await ready.future;
+        },
+      );
+      final opening = session.open();
+      final db = await started.future;
+      session.close();
+      ready.complete();
+      await expectLater(opening, throwsStateError);
+      expect(() => db.select('SELECT 1'), throwsA(anything));
     },
   );
 

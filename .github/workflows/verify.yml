@@ -49,5 +49,11 @@ jobs:
       - name: Analyze
         run: flutter analyze --no-pub
 
+      - name: Build Linux PHP interpreter helper
+        run: |
+          cmake -S linux/patchelf -B "$RUNNER_TEMP/patchelf" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/patchelf"
+          "$RUNNER_TEMP/patchelf/patchelf" --version
+
       - name: Test
-        run: flutter test --no-pub --reporter expanded
+        run: flutter test --no-pub --reporter expanded --dart-define=PONTA_PATCHELF="$RUNNER_TEMP/patchelf/patchelf"

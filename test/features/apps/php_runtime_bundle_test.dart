@@ -1,7 +1,9 @@
 import 'dart:io';
+
 import 'package:dev_stack/features/apps/data/php_runtime_bundle.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+
 import '../../helpers/php_bundle_fixture.dart';
 
 void main() {
@@ -63,6 +65,12 @@ void main() {
       expect(() => PhpRuntimeBundle.load(root.path), throwsFormatException);
     });
   }
+  for (final key in ['musl_loader', 'cli_binary']) {
+    test('rejects a redirected $key even within the bundle', () {
+      editBundleManifest(root, (m) => m['paths'][key] = 'libexec/php-fpm');
+      expect(() => PhpRuntimeBundle.load(root.path), throwsFormatException);
+    });
+  }
   test('rejects a launcher symlink escaping the bundle root', () {
     final file = File(p.join(root.path, 'bin/php'))..deleteSync();
     final outside = File(p.join(parent.path, 'outside'))
@@ -76,9 +84,8 @@ void main() {
     expect(() => PhpRuntimeBundle.load(root.path), throwsFormatException);
   });
   test('rejects launchers reached through a symlinked bin directory', () {
-    File(
-      p.join(root.path, 'bin/php-ext'),
-    ).copySync(p.join(root.path, 'libexec/php-ext'));
+    File(p.join(root.path, 'bin/php-ext'))
+        .copySync(p.join(root.path, 'libexec/php-ext'));
     Directory(p.join(root.path, 'bin')).deleteSync(recursive: true);
     Link(p.join(root.path, 'bin')).createSync('libexec');
     // The leaf is still regular, but the ancestor redirects it to libexec.

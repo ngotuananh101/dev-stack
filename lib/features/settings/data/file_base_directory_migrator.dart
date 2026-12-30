@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 
 import '../../../core/services/log_service.dart';
+import '../../../core/services/path_service.dart';
 import '../application/base_directory_ports.dart';
 
 /// Copies and rewrites the data tree during a base-directory migration.
@@ -140,7 +141,7 @@ final class FileBaseDirectoryMigrator implements BaseDirectoryFiles {
     String oldDir,
     String newDir,
   ) async {
-    await for (final entity in dir.list(recursive: true)) {
+    await for (final entity in dir.list(recursive: true, followLinks: false)) {
       if (entity is! File) continue;
 
       final name = p.basename(entity.path);
@@ -148,8 +149,11 @@ final class FileBaseDirectoryMigrator implements BaseDirectoryFiles {
 
       if (!_configExtensions.contains(ext)) continue;
 
+      // The top-level bin/php is a generated shell shim, unlike libexec/php.
+      final inShimDir =
+          Platform.isLinux && entity.parent.path == p.join(newDir, 'bin');
       if (ext.isEmpty) {
-        if (looksLikeBinaryName(name)) continue;
+        if (!inShimDir && looksLikeBinaryName(name)) continue;
         try {
           if (await looksLikeBinaryFile(entity)) continue;
         } catch (_) {
@@ -163,7 +167,11 @@ final class FileBaseDirectoryMigrator implements BaseDirectoryFiles {
         // Path-segment-aware replacement handles both backslash and
         // forward-slash forms in one pass and avoids prefix-collision
         // corruption (e.g. C:\Dev inside C:\DevStack).
-        final rewritten = replacePathPrefix(content, oldDir, newDir);
+        final generatedShim =
+            inShimDir && content.startsWith("#!/usr/bin/env sh\nexec '");
+        final rewritten = generatedShim
+            ? content.replaceFirst(_quotedPrefix(oldDir), _quotedPrefix(newDir))
+            : replacePathPrefix(content, oldDir, newDir);
 
         if (rewritten != content) {
           await entity.writeAsString(rewritten);
@@ -176,7 +184,14 @@ final class FileBaseDirectoryMigrator implements BaseDirectoryFiles {
     }
   }
 
-  /// Names of extensionless executables that are never text shims.
+  // The shim quotes the entire executable path; leave the quote open for
+  // the rest of that path, escaping any apostrophes in the new directory.
+  static String _quotedPrefix(String dir) {
+    final quoted = PathService.shellSingleQuote('$dir/');
+    return quoted.substring(0, quoted.length - 1);
+  }
+
+  /// Names of extensionless executables outside the managed shim directory.
   @visibleForTesting
   static bool looksLikeBinaryName(String name) {
     const known = {

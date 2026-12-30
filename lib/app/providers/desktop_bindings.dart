@@ -1,4 +1,4 @@
-import 'dart:io' show exit;
+import 'dart:io' show FileSystemException, Platform, exit, stderr;
 
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +16,7 @@ import '../../core/services/window_service.dart';
 import '../../features/apps/domain/app_model.dart';
 import '../../features/apps/data/app_service_manager.dart';
 import '../../features/apps/data/apps_provider.dart';
+import '../../features/apps/data/php_cli_interpreter.dart';
 import '../../features/apps/data/sqlite_installed_apps_store.dart';
 import '../../features/cron/presentation/providers/cron_dependencies.dart';
 import '../../features/settings/application/lan_rewrite.dart';
@@ -214,10 +215,24 @@ final windowServiceProvider = Provider<WindowService>((ref) {
 /// The generic bootstrap stays feature-free: composition injects this
 /// callback so the settings store and the process-wide globals are applied in
 /// exactly one place, and only after a complete open.
-void initializeDesktopProfile(AppDatabase db) {
+Future<void> initializeDesktopProfile(AppDatabase db) async {
   final settings = SqliteSettingsStore(db).read();
   AppConfig.initialize(baseDir: settings.baseDir);
   AppHttpOverrides.install(allowInsecureSsl: settings.allowInsecureSsl);
+  if (Platform.isLinux) {
+    await PhpCliInterpreter.repairInstalled(
+      SqliteInstalledAppsStore(db).list(),
+      AppConfig.baseDir,
+      onError: (message) async {
+        // The same unavailable base directory may also prevent file logging.
+        try {
+          await AppLogger.warning(message);
+        } on FileSystemException {
+          stderr.writeln(message);
+        }
+      },
+    );
+  }
 }
 
 /// Binds the Settings feature's dependency slots to their concrete adapters.
@@ -244,7 +259,14 @@ List<Override> settingsOverrides({
   settingsGatewayProvider.overrideWith((ref) => _SettingsSourceGateway(ref)),
   settingsPathRewriterProvider.overrideWith((ref) {
     final db = ref.watch(appDatabaseProvider);
-    return (oldDir, newDir) {
+    return (oldDir, newDir) async {
+      if (Platform.isLinux) {
+        await PhpCliInterpreter.repairInstalled(
+          SqliteInstalledAppsStore(db).list(),
+          oldDir,
+          destination: newDir,
+        );
+      }
       String rewrite(String value) =>
           FileBaseDirectoryMigrator.replacePathPrefix(value, oldDir, newDir);
       // One transaction for both metadata stores: a failure rewriting the

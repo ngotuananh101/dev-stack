@@ -7,6 +7,8 @@
 /// result the page needs to decide whether migration is required at all.
 library;
 
+import 'dart:async';
+
 import '../domain/base_directory_migration.dart';
 import 'base_directory_ports.dart';
 
@@ -26,9 +28,9 @@ final class MigrateBaseDirectory {
   /// Process-environment rewrite (Windows user PATH and PYENV).
   final BaseDirectoryEnvironment environment;
 
-  /// Rewrites stored metadata paths. Production binds this to one SQLite
-  /// transaction spanning both metadata stores.
-  final void Function(String oldDir, String newDir) rewriteStoredPaths;
+  /// Rebase copied runtimes before committing both metadata stores together.
+  final FutureOr<void> Function(String oldDir, String newDir)
+  rewriteStoredPaths;
 
   final void Function(String message) logInfo;
   final void Function(String message) logError;
@@ -56,7 +58,7 @@ final class MigrateBaseDirectory {
       await files.rewriteConfigs(oldDir, newDir);
 
       logInfo('Migration Step 3/4: Updating database records...');
-      rewriteStoredPaths(oldDir, newDir);
+      await rewriteStoredPaths(oldDir, newDir);
 
       logInfo('Migration Step 4/4: Updating Windows PATH...');
       await environment.rewrite(oldDir, newDir);

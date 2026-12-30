@@ -63,11 +63,15 @@ class PhpRuntimeBundle {
     'fpm',
     'extension_manager',
     'cli_binary',
+    'musl_loader',
     'fpm_binary',
     'php_ini',
   ];
   static const _directories = ['cli_scan_dir', 'fpm_scan_dir', 'extension_dir'];
-  static const _launchers = {
+  static const muslLoader = 'lib/musl/ld-musl-x86_64.so.1';
+  static const _fixedFiles = {
+    'musl_loader': muslLoader,
+    'cli_binary': 'libexec/php',
     'cli': 'bin/php',
     'fpm': 'bin/php-fpm',
     'extension_manager': 'bin/php-ext',
@@ -113,9 +117,11 @@ class PhpRuntimeBundle {
       if (paths is! Map) throw const FormatException('Missing PHP paths.');
       final resolved = <String, String>{};
       for (final key in [..._files, ..._directories]) {
-        final value = paths[key];
-        if (_launchers.containsKey(key) &&
-            (value != _launchers[key] ||
+        final value = key == 'musl_loader' && !paths.containsKey(key)
+            ? muslLoader
+            : paths[key];
+        if (_fixedFiles.containsKey(key) &&
+            (value != _fixedFiles[key] ||
                 FileSystemEntity.typeSync(
                       p.join(canonicalRoot, value as String),
                       followLinks: false,
@@ -124,7 +130,7 @@ class PhpRuntimeBundle {
                 File(p.join(canonicalRoot, value)).resolveSymbolicLinksSync() !=
                     p.join(canonicalRoot, value))) {
           throw FormatException(
-            'PHP $key must be a regular bundle launcher ${_launchers[key]}.',
+            'PHP $key must be a regular bundle file ${_fixedFiles[key]}.',
           );
         }
         resolved[key] = _containedPath(

@@ -60,7 +60,10 @@ final settingsGatewayProvider = Provider<SettingsGateway>((ref) {
 /// Rewrites stored metadata paths. Production binds this to one SQLite
 /// transaction spanning both metadata stores, so a second-write failure never
 /// commits the first.
-typedef SettingsPathRewriter = void Function(String oldDir, String newDir);
+typedef SettingsPathRewriter = Future<void> Function(
+  String oldDir,
+  String newDir,
+);
 
 final settingsPathRewriterProvider = Provider<SettingsPathRewriter>((ref) {
   throw StateError(

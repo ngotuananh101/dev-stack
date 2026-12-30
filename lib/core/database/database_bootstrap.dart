@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'app_database.dart';
@@ -7,7 +8,7 @@ import 'app_database.dart';
 ///
 /// Owned by composition (`lib/app/providers/desktop_bindings.dart`) so this
 /// generic bootstrap does not import a feature store or write globals itself.
-typedef ProfileInitializer = void Function(AppDatabase database);
+typedef ProfileInitializer = FutureOr<void> Function(AppDatabase database);
 
 /// Owns the database for one application session, including failed-open retries.
 ///
@@ -43,7 +44,8 @@ final class DatabaseBootstrap {
         supportDirectory: directory,
         defaultBaseDir: defaultBaseDir,
       );
-      initializeProfile(db);
+      await initializeProfile(db);
+      if (_closed) throw StateError('Database session is closed');
       return _database = db;
     } catch (_) {
       db?.close();
