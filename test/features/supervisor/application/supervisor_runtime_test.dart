@@ -49,6 +49,7 @@ void main() {
   late List<String> failures;
   late List<int> killed;
   late Completer<void> backoff;
+  late List<Duration> delays;
   late DateTime now;
   late String? fault;
   late FixtureSupervisorSink? firstSink;
@@ -63,6 +64,7 @@ void main() {
     fault = null;
     firstSink = null;
     backoff = Completer<void>();
+    delays = [];
     now = DateTime.utc(2026, 12, 15);
     program = store.save(
       SupervisorProgram(
@@ -94,7 +96,10 @@ void main() {
         return sink;
       },
       now: () => now,
-      delay: (_) => backoff.future,
+      delay: (delay) {
+        delays.add(delay);
+        return backoff.future;
+      },
       reportError: (message) async => failures.add(message),
     );
   });
@@ -216,6 +221,36 @@ void main() {
     await _tick();
     expect(children, hasLength(4));
     expect(manager.statusOf(1), SupervisorStatus.running);
+  });
+
+  test('five real backoff intervals cannot keep a crash loop alive', () async {
+    program
+      ..autoStart = true
+      ..maxRestarts = 5
+      ..restartWindowSeconds = 60;
+    await manager.startAutoStart();
+    for (final seconds in [2, 4, 8, 16, 32]) {
+      children.last.exit.complete(1);
+      await _tick();
+      expect(manager.statusOf(1), SupervisorStatus.restarting);
+      expect(delays.last, Duration(seconds: seconds));
+      now = now.add(delays.last);
+      backoff.complete();
+      backoff = Completer<void>();
+      await _tick();
+      expect(manager.statusOf(1), SupervisorStatus.running);
+    }
+
+    // The sixth exit is 62 seconds after the first, all of it spent waiting.
+    children.last.exit.complete(1);
+    await _tick();
+    expect(manager.statusOf(1), SupervisorStatus.fatal);
+    expect(manager.getPid(1), isNull);
+    expect(manager.getLogBuffer(1).last, contains('Exceeded max restarts'));
+    expect(delays, hasLength(5));
+    backoff.complete();
+    await _tick();
+    expect(children, hasLength(6));
   });
 
   test('clock releases the retry budget after its rolling window', () async {

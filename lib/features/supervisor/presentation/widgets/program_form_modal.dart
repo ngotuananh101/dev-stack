@@ -325,7 +325,10 @@ class _ProgramFormModalState extends ConsumerState<ProgramFormModal> {
                       const Padding(
                         padding: EdgeInsets.only(bottom: 10),
                         child: Text(
-                          "When the process crashes, it restarts after a delay that doubles each time (up to 60s). If it crashes more than Max restarts times within the Window, it stops and is marked fatal. Only applies when 'Auto restart on crash' is on.",
+                          'With auto restart on, the delay doubles after each crash (up to 60s). '
+                          'Only time the process runs counts toward the window, not restart delays. '
+                          'If the process crashes again after using all restarts in that window, '
+                          'Supervisor stops retrying and marks it Fatal.',
                           style: TextStyle(
                             color: AppColors.textMuted,
                             fontSize: AppTextSize.xs,
@@ -376,7 +379,7 @@ class _ProgramFormModalState extends ConsumerState<ProgramFormModal> {
                                     return null;
                                   },
                                 ),
-                                _fieldCaption('Rolling window, in seconds'),
+                                _fieldCaption('Rolling window of runtime (s)'),
                               ],
                             ),
                           ),

@@ -23,7 +23,7 @@ final class SupervisorManager {
   final Map<int, _Session> _sessions = {};
   final Map<int, Future<void>> _deletions = {};
   final Map<int, SupervisorStatus> _statuses = {};
-  final Map<int, List<DateTime>> _restartTimes = {};
+  final Map<int, List<Duration>> _restartTimes = {};
   final _statusController = StreamController<int>.broadcast();
   bool _closed = false;
 
@@ -226,6 +226,7 @@ final class SupervisorManager {
   }
 
   Future<void> _observeExit(_Session session, SupervisedProcess process) async {
+    final startedAt = _now();
     int? code;
     try {
       code = await process.exitCode;
@@ -241,7 +242,7 @@ final class SupervisorManager {
           : '[Process exited with code $code]',
     );
     try {
-      await _watchdog(session);
+      await _watchdog(session, _now().difference(startedAt));
     } catch (error) {
       if (_active(session)) _setStatus(session.id, SupervisorStatus.fatal);
       if (!_closed && !session.cancelled.isCompleted) {
@@ -252,7 +253,7 @@ final class SupervisorManager {
     }
   }
 
-  Future<void> _watchdog(_Session session) async {
+  Future<void> _watchdog(_Session session, Duration uptime) async {
     final id = session.id;
     final current = _store.get(id);
     if (current == null || !current.enabled || !current.autoRestart) {
@@ -260,11 +261,11 @@ final class SupervisorManager {
       return;
     }
     final times = _restartTimes.putIfAbsent(id, () => []);
-    final delay = nextSupervisorRetry(current, times, _now());
+    final delay = nextSupervisorRetry(current, times, uptime);
     if (delay == null) {
       session.addLine(
         'Exceeded max restarts (${current.maxRestarts}) in '
-        '${current.restartWindowSeconds}s — giving up',
+        '${current.restartWindowSeconds}s of runtime — giving up',
       );
       _setStatus(id, SupervisorStatus.fatal);
       return;
