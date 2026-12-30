@@ -8,6 +8,7 @@ import '../../../shared/utils/batch_models.dart';
 import '../domain/app_model.dart';
 import '../domain/app_installation.dart';
 import '../domain/app_runtime.dart';
+import '../domain/rust.dart';
 import 'apps_repository.dart';
 import 'app_installation_bindings.dart';
 import 'app_service_manager.dart';
@@ -162,12 +163,35 @@ class Apps extends _$Apps {
   /// build; the runtime observer checks this before touching the owner.
   bool _disposed = false;
 
-  Future<void> toggleInstallation(AppModel app, {String? version}) async {
+  Future<void> toggleInstallation(
+    AppModel app, {
+    String? version,
+    Future<bool> Function(String command)? askPermission,
+  }) async {
     // The predecessor resolved the repository here, outside the guard and both
     // catch blocks: a pending or failed repository must reach the caller before
     // any effect, publication or error banner. The same readiness gate protects
     // a direct [uninstall], which the workflow also awaits before its effects.
     await ref.read(appsRepositoryProvider.future);
+
+    if (app.appId == 'rust') {
+      if (_installCancelTokens.containsKey(app.appId)) return;
+      final rust = ref.read(rustWorkflowProvider);
+      if (app.isInstalled) {
+        if (version == null) return rust.uninstall(app);
+        return rust.change(app, RustAction.update, version);
+      }
+      final token = CancelToken();
+      registerInstallToken(app.appId, token);
+      try {
+        await rust.install(app, token, ask: askPermission);
+      } on InstallationCancelledException {
+        // The workflow has rolled back. Cancellation is not an error banner.
+      } finally {
+        unregisterInstallToken(app.appId);
+      }
+      return;
+    }
 
     // The explicit picked version is the intent. Falling back to the row's
     // `selectedVersion` keeps the documented legacy entry point on the same
@@ -185,14 +209,19 @@ class Apps extends _$Apps {
 
   Future<void> uninstall(AppModel app) async {
     await ref.read(appsRepositoryProvider.future);
+    if (app.appId == 'rust') {
+      return ref.read(rustWorkflowProvider).uninstall(app);
+    }
     await ref
         .read(appInstallationWorkflowProvider)
         .uninstall(app, observer: _AppsInstallationObserver(this));
   }
 
-  Future<void> togglePath(AppModel app) => ref
-      .read(appRuntimeWorkflowProvider)
-      .togglePath(app, _AppsRuntimeObserver(this));
+  Future<void> togglePath(AppModel app) => app.appId == 'rust'
+      ? ref.read(rustWorkflowProvider).togglePath(app)
+      : ref
+            .read(appRuntimeWorkflowProvider)
+            .togglePath(app, _AppsRuntimeObserver(this));
 
   Future<void> startService(AppModel app) => ref
       .read(appRuntimeWorkflowProvider)

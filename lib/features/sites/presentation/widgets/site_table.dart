@@ -1,11 +1,17 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../shared/widgets/adaptive_table.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_size.dart';
 import '../../../../core/services/log_service.dart';
 import '../../../../shared/utils/app_dialogs.dart';
+
 import 'package:url_launcher/url_launcher_string.dart';
+
 import '../../domain/site_model.dart';
 import '../providers/sites_controller.dart';
 import 'site_logs_modal.dart';
@@ -38,56 +44,32 @@ class SiteTable extends ConsumerWidget {
     // whole table current when a CLI process starts or stops.
     ref.watch(cliRunningSitesProvider);
 
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // The row's action cluster needs the width it really has, so the
-          // table measures itself instead of assuming a window width.
-          final availableWidth = constraints.maxWidth;
-          final operateWidth = availableWidth - _operateReservedWidth;
-          // One action-column width for every row so the data columns line up
-          // across rows, even when different site types carry different actions.
-          final plan = planActionColumn(
-            [for (final site in sites) _rowActions(site, ref)],
-            availableWidth: operateWidth.isFinite && operateWidth > 0
-                ? operateWidth
-                : 1,
-            firstGap: 8,
-            gap: 8,
-          );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // The row's action cluster needs the width it really has, so the
+        // table measures itself instead of assuming a window width.
+        final availableWidth = constraints.maxWidth - 2; // Table borders.
+        final operateWidth = availableWidth - _operateReservedWidth;
+        // One action-column width for every row so the data columns line up
+        // across rows, even when different site types carry different actions.
+        final plan = planActionColumn(
+          [for (final site in sites) _rowActions(site, ref)],
+          availableWidth: operateWidth.isFinite && operateWidth > 0
+              ? operateWidth
+              : 1,
+          firstGap: 8,
+          gap: 8,
+        );
 
-          return Column(
-            children: [
-              _buildHeader(plan, ref),
-              if (sites.isEmpty)
-                _buildEmptyState()
-              else
-                Expanded(
-                  child: ListView.builder(
-                    itemCount: sites.length,
-                    itemBuilder: (context, index) {
-                      final site = sites[index];
-                      return _buildRow(
-                        context,
-                        ref,
-                        availableWidth,
-                        plan,
-                        site,
-                        index == sites.length - 1,
-                      );
-                    },
-                  ),
-                ),
-            ],
-          );
-        },
-      ),
+        return AdaptiveTable<SiteModel>(
+          header: _buildHeader(plan, ref),
+          items: sites,
+          rowHeight: 56,
+          emptyState: _buildEmptyState(),
+          rowBuilder: (site, last) =>
+              _buildRow(context, ref, availableWidth, plan, site, last),
+        );
+      },
     );
   }
 
@@ -174,25 +156,35 @@ class SiteTable extends ConsumerWidget {
 
     return [
       if (site.siteType == 'cli') ...[
-        RowAction.icon(isRunning ? 'Stop' : 'Start', () async {
-          if (isRunning) {
-            await runtime.stopSite(site.id);
-          } else {
-            await runtime.startSite(site);
-          }
-        }, icon: isRunning ? LucideIcons.square : LucideIcons.play, style: isRunning ? AppButtonStyle.danger : AppButtonStyle.primary),
+        RowAction.icon(
+          isRunning ? 'Stop' : 'Start',
+          () async {
+            if (isRunning) {
+              await runtime.stopSite(site.id);
+            } else {
+              await runtime.startSite(site);
+            }
+          },
+          icon: isRunning ? LucideIcons.square : LucideIcons.play,
+          style: isRunning ? AppButtonStyle.danger : AppButtonStyle.primary,
+        ),
         RowAction.icon(
           isRunning ? 'Restart' : 'Not running',
           isRunning ? () => runtime.restartSite(site) : null,
           icon: LucideIcons.rotateCw,
           style: AppButtonStyle.warning,
         ),
-        RowAction.icon('Logs', () {
-          showDialog(
-            context: ref.context,
-            builder: (context) => SiteLogsModal(site: site),
-          );
-        }, icon: LucideIcons.scrollText, style: AppButtonStyle.secondary),
+        RowAction.icon(
+          'Logs',
+          () {
+            showDialog(
+              context: ref.context,
+              builder: (context) => SiteLogsModal(site: site),
+            );
+          },
+          icon: LucideIcons.scrollText,
+          style: AppButtonStyle.secondary,
+        ),
       ],
       if (site.siteType == 'php')
         RowAction.icon(
@@ -201,25 +193,40 @@ class SiteTable extends ConsumerWidget {
           icon: LucideIcons.terminal,
           style: AppButtonStyle.success,
         ),
-      RowAction.icon('Share / Tunnel', () {
-        showDialog(
-          context: ref.context,
-          builder: (context) => SiteTunnelDialog(site: site),
-        );
-      }, icon: LucideIcons.radio, style: AppButtonStyle.success),
-      RowAction.icon('Config', () => onEdit(site), icon: LucideIcons.settings, style: AppButtonStyle.secondary),
-      RowAction.icon('Delete', () {
-        AppDialogs.showConfirm(
-          context: ref.context,
-          title: 'Delete Site',
-          text:
-              'Are you sure you want to delete ${site.domain}? This will also remove vhost configurations and logs.',
-          confirmBtnText: 'DELETE',
-          onConfirm: () {
-            ref.read(sitesProvider.notifier).deleteSite(site.id);
-          },
-        );
-      }, icon: Icons.delete_outline_rounded, style: AppButtonStyle.danger),
+      RowAction.icon(
+        'Share / Tunnel',
+        () {
+          showDialog(
+            context: ref.context,
+            builder: (context) => SiteTunnelDialog(site: site),
+          );
+        },
+        icon: LucideIcons.radio,
+        style: AppButtonStyle.success,
+      ),
+      RowAction.icon(
+        'Config',
+        () => onEdit(site),
+        icon: LucideIcons.settings,
+        style: AppButtonStyle.secondary,
+      ),
+      RowAction.icon(
+        'Delete',
+        () {
+          AppDialogs.showConfirm(
+            context: ref.context,
+            title: 'Delete Site',
+            text:
+                'Are you sure you want to delete ${site.domain}? This will also remove vhost configurations and logs.',
+            confirmBtnText: 'DELETE',
+            onConfirm: () {
+              ref.read(sitesProvider.notifier).deleteSite(site.id);
+            },
+          );
+        },
+        icon: Icons.delete_outline_rounded,
+        style: AppButtonStyle.danger,
+      ),
     ];
   }
 
@@ -234,7 +241,7 @@ class SiteTable extends ConsumerWidget {
     final isSelected = selectedIds.contains(site.id);
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         color: isSelected ? AppColors.accent.withValues(alpha: 0.05) : null,
         border: isLast

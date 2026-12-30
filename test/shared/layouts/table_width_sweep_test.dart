@@ -1,3 +1,4 @@
+import 'package:dev_stack/shared/widgets/compact_pagination.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
 import 'package:dev_stack/features/apps/presentation/widgets/compact_apps_table.dart';
 import 'package:dev_stack/features/cron/domain/cron_job.dart';
@@ -5,7 +6,9 @@ import 'package:dev_stack/features/cron/presentation/widgets/cron_table.dart';
 import 'package:dev_stack/features/databases/domain/database_record.dart';
 import 'package:dev_stack/features/databases/presentation/widgets/database_table.dart';
 import 'package:dev_stack/features/sites/domain/site_model.dart';
+
 import '../../helpers/site_runtime_fixture.dart';
+
 import 'package:dev_stack/features/sites/presentation/widgets/site_table.dart';
 import 'package:dev_stack/features/supervisor/domain/supervisor_program.dart';
 import 'package:dev_stack/features/supervisor/presentation/widgets/supervisor_table.dart';
@@ -64,9 +67,9 @@ void main() {
     ..engineAppId = 'mysql'
     ..createdAt = DateTime(2026);
 
-  final tables = <String, Widget Function()>{
-    'apps': () => CompactAppsTable(
-      apps: [app],
+  final tables = <String, Widget Function(int)>{
+    'apps': (count) => CompactAppsTable(
+      apps: List.filled(count, app),
       onToggleInstall: (_, _) async {},
       onTogglePath: (_) async {},
       onStartService: (_) async {},
@@ -76,15 +79,15 @@ void main() {
       onOpen: (_) async {},
       onCancelInstall: (_) {},
     ),
-    'sites': () => SiteTable(
-      sites: [site],
+    'sites': (count) => SiteTable(
+      sites: List.filled(count, site),
       selectedIds: const {},
       onEdit: (_) {},
       onToggleSelection: (_) {},
       onToggleAll: (_) {},
     ),
-    'tunnels': () => TunnelTable(
-      tunnels: [tunnel],
+    'tunnels': (count) => TunnelTable(
+      tunnels: List.filled(count, tunnel),
       sessions: {
         1: const TunnelSession(
           tunnelId: 1,
@@ -103,8 +106,8 @@ void main() {
       onCopyUrl: (_) {},
       onOpenQr: (_, url) {},
     ),
-    'supervisor': () => SupervisorTable(
-      programs: [program],
+    'supervisor': (count) => SupervisorTable(
+      programs: List.filled(count, program),
       statuses: const {},
       pids: const {},
       onStart: (_) {},
@@ -114,8 +117,8 @@ void main() {
       onEdit: (_) {},
       onDelete: (_) {},
     ),
-    'cron': () => CronTable(
-      jobs: [job],
+    'cron': (count) => CronTable(
+      jobs: List.filled(count, job),
       runningIds: const {},
       onRunNow: (_) {},
       onToggleEnabled: (_) {},
@@ -123,8 +126,8 @@ void main() {
       onEdit: (_) {},
       onDelete: (_) {},
     ),
-    'databases': () => DatabaseTable(
-      databases: [database],
+    'databases': (count) => DatabaseTable(
+      databases: List.filled(count, database),
       engineId: 'mysql',
       onDelete: (_) {},
       onEdit: (_) {},
@@ -132,6 +135,54 @@ void main() {
   };
 
   for (final entry in tables.entries) {
+    testWidgets('the ${entry.key} table paginates at its actual height', (
+      tester,
+    ) async {
+      final overrides = siteRuntimeOverrides();
+      Future<void> show(double height) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: overrides,
+            child: MaterialApp(
+              home: Scaffold(
+                body: SizedBox(height: height, child: entry.value(15)),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      }
+
+      await show(280);
+      final footer = find.byType(CompactPagination);
+      expect(footer, findsOneWidget);
+      // A selectable tunnel URL may scroll horizontally inside its cell.
+      expect(
+        tester
+            .widgetList<Scrollable>(find.byType(Scrollable))
+            .where(
+              (scroll) =>
+                  axisDirectionToAxis(scroll.axisDirection) == Axis.vertical,
+            ),
+        isEmpty,
+      );
+      final first = tester.widget<CompactPagination>(footer);
+      expect(first.totalItems, 15);
+      expect(first.endItem, inInclusiveRange(1, 5));
+      await tester.tap(find.byIcon(Icons.chevron_right));
+      await tester.pump();
+      await show(280);
+      expect(
+        tester.widget<CompactPagination>(footer).startItem,
+        first.endItem + 1,
+      );
+      await show(480);
+      final resized = tester.widget<CompactPagination>(footer);
+      expect(resized.currentPage, 2);
+      expect(resized.startItem, greaterThan(first.endItem + 1));
+    });
+
     testWidgets('the ${entry.key} table fits every window width', (
       tester,
     ) async {
@@ -145,7 +196,7 @@ void main() {
               home: Scaffold(
                 body: Padding(
                   padding: const EdgeInsets.all(24),
-                  child: entry.value(),
+                  child: entry.value(1),
                 ),
               ),
             ),

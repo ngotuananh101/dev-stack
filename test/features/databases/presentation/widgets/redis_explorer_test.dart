@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
 import 'package:dev_stack/app/providers/databases_bindings.dart';
 import 'package:dev_stack/features/databases/data/redis_cli.dart';
+import 'package:dev_stack/features/databases/presentation/providers/redis_controller.dart';
 import 'package:dev_stack/features/databases/presentation/widgets/redis_explorer.dart';
+import 'package:dev_stack/shared/widgets/compact_pagination.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -65,6 +67,98 @@ class _HarnessState extends State<_Harness> {
 }
 
 void main() {
+  for (final delete in [false, true]) {
+    testWidgets(
+      'Redis ${delete ? 'clamps after delete' : 'keeps page after edit'} through a delayed refresh',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(580, 550));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final refresh = Completer<ProcessResult>();
+        ProcessResult keys(int count) =>
+            _ok('0\n${List.generate(count, (i) => 'key-$i').join('\n')}\n');
+        var initial = true;
+        Future<ProcessResult> runner(String exe, List<String> args) async {
+          if (args.contains('INFO')) return _ok('db0:keys=11,expires=0\n');
+          if (args.contains('SCAN')) {
+            if (!initial) return refresh.future;
+            initial = false;
+            return keys(11);
+          }
+          if (args.contains('TYPE')) return _ok('string\n');
+          if (args.contains('TTL')) return _ok('-1\n');
+          return _ok('value\n');
+        }
+
+        final app = _redisApp();
+        final container = ProviderContainer.test(
+          overrides: databasesOverrides(redis: RedisCli(run: runner)),
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: _Harness(app: app),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final pager = find.byType(CompactPagination);
+        expect(tester.widget<CompactPagination>(pager).endItem, 5);
+        await tester.tap(find.text(delete ? '3' : '2'));
+        await tester.pumpAndSettle();
+        final redis = container.read(redisProvider.notifier);
+        final write = delete
+            ? redis.deleteKey(app, 0, 'key-10')
+            : redis.setKey(app, 0, 'key-5', 'new');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(find.byTooltip('Delete'), findsNothing);
+        refresh.complete(keys(delete ? 10 : 11));
+        await tester.pumpAndSettle();
+        await write;
+        expect(tester.widget<CompactPagination>(pager).currentPage, 2);
+        expect(find.byTooltip('Edit').first.hitTestable(), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets('Redis paginates keys locally and resets when switching DB', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(580, 520));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var scans = 0;
+    Future<ProcessResult> runner(String exe, List<String> args) async {
+      if (args.contains('INFO')) return _ok('db0:keys=15,expires=0\n');
+      if (args.contains('SCAN')) {
+        scans++;
+        return _ok('0\n${List.generate(15, (i) => 'key-$i').join('\n')}\n');
+      }
+      if (args.contains('TYPE')) return _ok('string\n');
+      if (args.contains('TTL')) return _ok('-1\n');
+      return _ok('value\n');
+    }
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: databasesOverrides(redis: RedisCli(run: runner)),
+        child: _Harness(app: _redisApp()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('Showing 1-'), findsOneWidget);
+    expect(find.byTooltip('Edit').first.hitTestable(), findsOneWidget);
+    expect(find.byTooltip('Delete').first.hitTestable(), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.chevron_right));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Showing 1-'), findsNothing);
+    expect(scans, 1);
+    await tester.tap(find.byKey(const Key('db1')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Showing 1-'), findsOneWidget);
+    expect(scans, 2);
+  });
+
   testWidgets(
     'debounces search, fetches immediately on init/db switch, and ignores stale results',
     (tester) async {

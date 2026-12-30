@@ -23,7 +23,11 @@ abstract interface class AppCatalogOwner {
   /// A null [version] is the legacy no-selection intent: on an installed app it
   /// uninstalls. The selected version travels with the intent; widgets never
   /// write it into the shared row.
-  Future<void> toggleInstallation(AppModel app, String? version);
+  Future<void> toggleInstallation(
+    AppModel app,
+    String? version, {
+    Future<bool> Function(String command)? askPermission,
+  });
   Future<void> togglePath(AppModel app);
   bool cancelInstall(String appId);
   Future<void> startService(AppModel app);
@@ -82,7 +86,5 @@ abstract interface class AppVersionMetadata {
 
   /// LTS labels from the release index, restricted to [knownVersions].
   /// Empty when offline or unreachable.
-  Future<Map<String, String>> nodeReleaseLtsLabels(
-    List<String> knownVersions,
-  );
+  Future<Map<String, String>> nodeReleaseLtsLabels(List<String> knownVersions);
 }

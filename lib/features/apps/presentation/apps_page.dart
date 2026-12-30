@@ -8,7 +8,6 @@ import 'providers/apps_controller.dart';
 import 'widgets/marketplace_header.dart';
 import 'widgets/category_bar.dart';
 import 'widgets/compact_apps_table.dart';
-import '../../../shared/widgets/compact_pagination.dart';
 import '../../../shared/utils/app_dialogs.dart';
 
 class AppsPage extends ConsumerStatefulWidget {
@@ -20,8 +19,6 @@ class AppsPage extends ConsumerStatefulWidget {
 
 class _AppsPageState extends ConsumerState<AppsPage> {
   String? _selectedCategory;
-  int _currentPage = 1;
-  final int _itemsPerPage = 9;
   bool _didAutoRefreshCatalog = false;
 
   @override
@@ -49,13 +46,6 @@ class _AppsPageState extends ConsumerState<AppsPage> {
     }
 
     return filtered;
-  }
-
-  List<AppModel> _paginateApps(List<AppModel> apps) {
-    final start = (_currentPage - 1) * _itemsPerPage;
-    final end = (start + _itemsPerPage).clamp(0, apps.length);
-    if (start >= apps.length) return [];
-    return apps.sublist(start, end);
   }
 
   Map<String, int> _getCategoryCounts(List<AppModel> apps) {
@@ -89,16 +79,6 @@ class _AppsPageState extends ConsumerState<AppsPage> {
       child: appsAsync.when(
         data: (apps) {
           final filteredApps = _filterApps(apps);
-          final paginatedApps = _paginateApps(filteredApps);
-          final totalPages = filteredApps.isEmpty
-              ? 1
-              : (filteredApps.length / _itemsPerPage).ceil();
-          final startItem = filteredApps.isEmpty
-              ? 0
-              : (_currentPage - 1) * _itemsPerPage + 1;
-          final endItem = filteredApps.isEmpty
-              ? 0
-              : (_currentPage * _itemsPerPage).clamp(0, filteredApps.length);
           final categoryCounts = _getCategoryCounts(apps);
 
           return Column(
@@ -112,105 +92,123 @@ class _AppsPageState extends ConsumerState<AppsPage> {
                   onCategoryChanged: (value) {
                     setState(() {
                       _selectedCategory = value;
-                      _currentPage = 1;
                     });
                   },
                   categoryCounts: categoryCounts,
                 ),
               ),
               const SizedBox(height: 24),
-              // Main content: Table
               Expanded(
-                child: Column(
-                  children: [
-                    // Table
-                    Expanded(
-                      child: CompactAppsTable(
-                        apps: paginatedApps,
-                        onToggleInstall: (app, version) async {
-                          try {
-                            await ref
-                                .read(appCatalogControllerProvider)
-                                .toggleInstallation(app, version);
-                          } catch (e) {
-                            if (!context.mounted) return;
-                            AppDialogs.showError(
-                              context,
-                              title: 'Action Failed',
-                              message: e.toString().replaceFirst(
-                                'Exception: ',
-                                '',
-                              ),
-                            );
+                child: CompactAppsTable(
+                  key: ValueKey(_selectedCategory),
+                  apps: filteredApps,
+                  onToggleInstall: (app, version) async {
+                    try {
+                      await ref
+                          .read(appCatalogControllerProvider)
+                          .toggleInstallation(
+                            app,
+                            version,
+                            askPermission: (command) async {
+                              if (!context.mounted) return false;
+                              return AppDialogs.showPermissionRequest(
+                                context,
+                                title: 'Install Rust build tools?',
+                                message: 'Rust needs native build tools to compile and link programs. This command may request administrator access.',
+                                command: command,
+                              );
+                            },
+                          );
+                    } catch (e) {
+                      if (!context.mounted) return;
+                      AppDialogs.showError(
+                        context,
+                        title: 'Action Failed',
+                        message: e.toString().replaceFirst('Exception: ', ''),
+                      );
+                    }
+                  },
+                  onTogglePath: (app) async {
+                    try {
+                      if (app.appId == 'rust' && !app.isAddedToPath) {
+                        final warning = await ref
+                            .read(appRustControllerProvider)
+                            .conflict();
+                        if (!context.mounted) return;
+                        if (warning != null) {
+                          var confirmed = false;
+                          await AppDialogs.showConfirm(
+                            context: context,
+                            title: 'Rust PATH conflict',
+                            text: warning,
+                            confirmBtnText: 'CONTINUE',
+                            onConfirm: () => confirmed = true,
+                          );
+                          if (!confirmed ||
+                              !context.mounted ||
+                              app.isAddedToPath) {
+                            return;
                           }
-                        },
-                        onTogglePath: (app) async {
-                          await ref
-                              .read(appCatalogControllerProvider)
-                              .togglePath(app);
+                        }
+                      }
+                      await ref
+                          .read(appCatalogControllerProvider)
+                          .togglePath(app);
+                    } catch (error) {
+                      if (context.mounted) {
+                        await AppDialogs.showError(
+                          context,
+                          title: 'PATH update failed',
+                          message: error.toString(),
+                        );
+                      }
+                      return;
+                    }
+                    if (!context.mounted) return;
+                    final status = app.isAddedToPath
+                        ? 'Added to'
+                        : 'Removed from';
+                    AppDialogs.showToast(
+                      context,
+                      app.appId == 'rust'
+                          ? 'Rust $status PATH. Open a new terminal to apply the change.'
+                          : '${app.name} $status system PATH',
+                    );
+                  },
+                  onStartService: (app) async {
+                    await ref
+                        .read(appCatalogControllerProvider)
+                        .startService(app);
+                  },
+                  onStopService: (app) async {
+                    await ref
+                        .read(appCatalogControllerProvider)
+                        .stopService(app);
+                  },
+                  onRestartService: (app) async {
+                    await ref
+                        .read(appCatalogControllerProvider)
+                        .restartService(app);
+                  },
+                  onChangeDefault: (appId) async {
+                    await ref
+                        .read(appCatalogControllerProvider)
+                        .changeDefaultPhp(appId);
 
-                          if (!context.mounted) return;
-                          final status = app.isAddedToPath
-                              ? 'Added to'
-                              : 'Removed from';
-                          AppDialogs.showToast(
-                            context,
-                            '${app.name} $status system PATH',
-                          );
-                        },
-                        onStartService: (app) async {
-                          await ref
-                              .read(appCatalogControllerProvider)
-                              .startService(app);
-                        },
-                        onStopService: (app) async {
-                          await ref
-                              .read(appCatalogControllerProvider)
-                              .stopService(app);
-                        },
-                        onRestartService: (app) async {
-                          await ref
-                              .read(appCatalogControllerProvider)
-                              .restartService(app);
-                        },
-                        onChangeDefault: (appId) async {
-                          await ref
-                              .read(appCatalogControllerProvider)
-                              .changeDefaultPhp(appId);
-
-                          if (!context.mounted) return;
-                          AppDialogs.showToast(
-                            context,
-                            'Set as Default PHP successful',
-                          );
-                        },
-                        onOpen: (app) async {
-                          await ref
-                              .read(appCatalogControllerProvider)
-                              .openApp(app);
-                        },
-                        onCancelInstall: (app) {
-                          ref
-                              .read(appCatalogControllerProvider)
-                              .cancelInstall(app.appId);
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    // Pagination
-                    CompactPagination(
-                      currentPage: _currentPage,
-                      totalPages: totalPages,
-                      startItem: startItem,
-                      endItem: endItem,
-                      totalItems: filteredApps.length,
-                      onPageChanged: (page) {
-                        setState(() {
-                          _currentPage = page;
-                        });
-                      },
-                    ),
-                  ],
+                    if (!context.mounted) return;
+                    AppDialogs.showToast(
+                      context,
+                      'Set as Default PHP successful',
+                    );
+                  },
+                  onOpen: (app) async {
+                    await ref.read(appCatalogControllerProvider).openApp(app);
+                  },
+                  onCancelInstall: (app) {
+                    ref
+                        .read(appCatalogControllerProvider)
+                        .cancelInstall(app.appId);
+                  },
                 ),
               ),
             ],

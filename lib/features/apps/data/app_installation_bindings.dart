@@ -9,6 +9,7 @@ import '../../../core/services/log_service.dart';
 import '../../../core/services/path_service.dart';
 import '../../../shared/utils/batch_models.dart';
 import '../application/app_installation_workflow.dart';
+import '../application/rust_workflow.dart';
 import '../domain/app_installation.dart';
 import '../domain/app_model.dart';
 import 'app_installer_service.dart';
@@ -130,8 +131,10 @@ class InstallerAdapter implements AppInstallationInstaller {
   }) => _installer.syncInterAppConfigs(currentApp, allApps, onLog: onLog);
 
   @override
-  Future<void> cleanupPyenv(String installPath, void Function(String) logInfo) =>
-      _installer.cleanupPyenv(installPath, logInfo);
+  Future<void> cleanupPyenv(
+    String installPath,
+    void Function(String) logInfo,
+  ) => _installer.cleanupPyenv(installPath, logInfo);
 
   @override
   Future<void> cleanupSdkRuntime({
@@ -233,3 +236,7 @@ class ClockAdapter implements AppInstallationClock {
   @override
   Future<void> delay(Duration duration) => Future<void>.delayed(duration);
 }
+
+final rustWorkflowProvider = Provider<RustWorkflow>((ref) {
+  throw StateError('Bind rustWorkflowProvider through appsOverrides.');
+});

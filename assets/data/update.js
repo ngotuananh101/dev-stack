@@ -978,6 +978,13 @@ function createLinuxPhpApps(versions) {
 }
 
 const COMMON_APP_DEFINITIONS = {
+  rust: {
+    id: "rust",
+    name: "Rust",
+    description: "Rust toolchains with Cargo, rustfmt and Clippy.",
+    category: "runtime",
+    group_name: "rust",
+  },
   pyenv: {
     id: "pyenv",
     name: "pyenv",
@@ -1160,6 +1167,11 @@ const baseWindowsApps = [
       latest: "https://github.com/pyenv-win/pyenv-win/archive/master.zip",
     },
   },
+  {
+    ...makeBinaryApp(COMMON_APP_DEFINITIONS.rust, "rustc.exe", "cargo.exe"),
+    versions: { stable: "https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-pc-windows-msvc/rustup-init.exe" },
+    sha256: { stable: "0dc87b5146cae6cc2f7dd73ba0c44d5937cdbb50b3937d6a5bb3b9a8f303876b" },
+  },
   makeBinaryApp(COMMON_APP_DEFINITIONS.nodejs, "node.exe", "node.exe"),
   makeBinaryApp(COMMON_APP_DEFINITIONS.nginx, "nginx.exe", "nginx.exe", {
     repo: "nginx/nginx",
@@ -1263,6 +1275,11 @@ const baseLinuxApps = [
       latest:
         "https://github.com/pyenv/pyenv/archive/refs/heads/master.tar.gz",
     },
+  },
+  {
+    ...makeBinaryApp(COMMON_APP_DEFINITIONS.rust, "rustc", "cargo"),
+    versions: { stable: "https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init" },
+    sha256: { stable: "dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13" },
   },
   makeBinaryApp(COMMON_APP_DEFINITIONS.nodejs, "node", "node"),
   makeBinaryApp(COMMON_APP_DEFINITIONS.caddy, "caddy", "caddy"),

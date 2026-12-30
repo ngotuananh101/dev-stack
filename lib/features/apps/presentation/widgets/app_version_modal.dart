@@ -1,7 +1,9 @@
 import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_size.dart';
 import '../../../../shared/widgets/app_button.dart';
@@ -120,7 +122,7 @@ class _AppVersionModalState extends ConsumerState<AppVersionModal> {
 
   Widget _buildProgressSection(AppModel app) {
     final isDone = app.status == 'installed';
-    final progress = isDone ? 1.0 : (app.installProgress ?? 0.0);
+    final progress = isDone ? 1.0 : app.installProgress;
     final status = isDone
         ? 'Installation Completed'
         : (app.installStatus ?? 'Installing...');
@@ -139,22 +141,25 @@ class _AppVersionModalState extends ConsumerState<AppVersionModal> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                progressText,
-                style: const TextStyle(
-                  fontSize: AppTextSize.xs,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.primary,
+              Expanded(
+                child: Text(
+                  progressText,
+                  style: const TextStyle(
+                    fontSize: AppTextSize.xs,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.primary,
+                  ),
                 ),
               ),
-              Text(
-                '${(progress * 100).toStringAsFixed(0)}%',
-                style: const TextStyle(
-                  fontSize: AppTextSize.xs,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.primary,
+              if (progress != null)
+                Text(
+                  '${(progress * 100).toStringAsFixed(0)}%',
+                  style: const TextStyle(
+                    fontSize: AppTextSize.xs,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.primary,
+                  ),
                 ),
-              ),
             ],
           ),
           const SizedBox(height: 12),

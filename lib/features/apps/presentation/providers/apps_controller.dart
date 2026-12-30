@@ -3,12 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../application/app_catalog_policy.dart';
 import '../../application/app_version_lookup.dart';
 import '../../application/pyenv_workflow.dart';
+import '../../application/rust_workflow.dart';
 import '../../domain/app_editor_files.dart';
 import '../../domain/app_effects.dart';
 import '../../domain/app_model.dart';
 import '../../domain/app_php_extensions.dart';
 import '../../domain/app_version_info.dart';
 import '../../domain/pyenv.dart';
+import '../../domain/rust.dart';
 import 'apps_dependencies.dart';
 
 /// Presentation-facing state and actions for the Apps feature.
@@ -152,8 +154,11 @@ class AppCatalogController {
 
   // --- Actions still owned by the keep-alive Apps notifier ---
 
-  Future<void> toggleInstallation(AppModel app, String? version) =>
-      _owner.toggleInstallation(app, version);
+  Future<void> toggleInstallation(
+    AppModel app,
+    String? version, {
+    Future<bool> Function(String command)? askPermission,
+  }) => _owner.toggleInstallation(app, version, askPermission: askPermission);
 
   Future<void> togglePath(AppModel app) => _owner.togglePath(app);
 
@@ -165,8 +170,7 @@ class AppCatalogController {
 
   Future<void> restartService(AppModel app) => _owner.restartService(app);
 
-  Future<void> changeDefaultPhp(String appId) =>
-      _owner.changeDefaultPhp(appId);
+  Future<void> changeDefaultPhp(String appId) => _owner.changeDefaultPhp(appId);
 
   Future<void> openApp(AppModel app) => _owner.openApp(app);
 
@@ -216,11 +220,8 @@ class AppCatalogController {
 
   /// Persists one PHP startup setting (`bind_address` or `port`) and
   /// republishes the one keep-alive list.
-  Future<void> savePhpStartupSetting(
-    AppModel app,
-    String key,
-    String value,
-  ) => _owner.savePhpStartupSetting(app, key, value);
+  Future<void> savePhpStartupSetting(AppModel app, String key, String value) =>
+      _owner.savePhpStartupSetting(app, key, value);
 }
 
 /// Available versions for one app, auto-disposed with the modal.
@@ -228,12 +229,10 @@ class AppCatalogController {
 /// The family keeps its previous lifetime, explicit [AppVersionsController
 /// .refresh] and current-app fallback: a lookup failure surfaces as the
 /// provider's error, which the modal renders with its Retry action.
-final appVersionsProvider =
-    AsyncNotifierProvider.autoDispose.family<
-      AppVersionsController,
-      AppVersionInfo,
-      String
-    >(AppVersionsController.new);
+final appVersionsProvider = AsyncNotifierProvider.autoDispose
+    .family<AppVersionsController, AppVersionInfo, String>(
+      AppVersionsController.new,
+    );
 
 class AppVersionsController extends AsyncNotifier<AppVersionInfo> {
   AppVersionsController(this.appId);
@@ -254,3 +253,12 @@ class AppVersionsController extends AsyncNotifier<AppVersionInfo> {
     state = await AsyncValue.guard(build);
   }
 }
+
+// Lazily bound to the same single-flight workflow as the Apps owner.
+final appRustControllerProvider = Provider<RustWorkflow>((ref) {
+  throw StateError('Bind appRustControllerProvider through appsOverrides.');
+});
+final appRustStateProvider = FutureProvider.autoDispose
+    .family<RustState, AppModel>(
+      (ref, app) => ref.watch(appRustControllerProvider).inspect(app),
+    );

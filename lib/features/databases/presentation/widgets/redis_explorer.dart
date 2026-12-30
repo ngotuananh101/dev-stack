@@ -5,6 +5,8 @@ import 'package:dev_stack/shared/utils/app_dialogs.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../shared/widgets/adaptive_table.dart';
+
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_size.dart';
 import '../../../apps/domain/app_model.dart';
@@ -99,8 +101,8 @@ class _RedisExplorerState extends ConsumerState<RedisExplorer> {
         Expanded(
           flex: 1,
           child: keysAsync.when(
-            data: (keys) => _buildKeysTable(keys),
-            loading: () => const Center(child: CircularProgressIndicator()),
+            data: _buildKeysTable,
+            loading: () => _buildKeysTable(null),
             error: (err, _) => Center(
               child: Text(
                 err.toString(),
@@ -176,28 +178,19 @@ class _RedisExplorerState extends ConsumerState<RedisExplorer> {
     );
   }
 
-  Widget _buildKeysTable(List<RedisKey> keys) {
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        children: [
-          _buildTableHeader(),
-          Expanded(
-            child: ListView.builder(
-              itemCount: keys.length,
-              itemBuilder: (context, index) =>
-                  _buildTableRow(keys[index], index == keys.length - 1),
-            ),
-          ),
-        ],
-      ),
+  Widget _buildKeysTable(List<RedisKey>? keys) {
+    return AdaptiveTable<RedisKey>(
+      key: ValueKey((widget.app.appId, widget.selectedDb, widget.searchQuery)),
+      header: _buildTableHeader(),
+      isLoading: keys == null,
+      items: keys ?? const [],
+      rowHeight: 52,
+      rowBuilder: _buildTableRow,
     );
   }
+
+  // Reserve space for both actions even when the data columns shrink.
+  static const _actionWidth = 76.0;
 
   Widget _buildTableHeader() {
     return Container(
@@ -219,8 +212,8 @@ class _RedisExplorerState extends ConsumerState<RedisExplorer> {
           const SizedBox(width: 12),
           Expanded(flex: 2, child: _buildHeaderCell('TERM OF VALIDITY')),
           const SizedBox(width: 12),
-          Expanded(
-            flex: 1,
+          SizedBox(
+            width: _actionWidth,
             child: _buildHeaderCell('OPERATE', alignment: TextAlign.right),
           ),
         ],
@@ -246,7 +239,7 @@ class _RedisExplorerState extends ConsumerState<RedisExplorer> {
 
   Widget _buildTableRow(RedisKey item, bool isLast) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         border: isLast
             ? null
@@ -282,6 +275,8 @@ class _RedisExplorerState extends ConsumerState<RedisExplorer> {
             flex: 1,
             child: Text(
               item.type,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: AppColors.textSecondary,
                 fontSize: AppTextSize.xxs,
@@ -293,6 +288,8 @@ class _RedisExplorerState extends ConsumerState<RedisExplorer> {
             flex: 1,
             child: Text(
               item.length.toString(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: AppColors.textSecondary,
                 fontSize: AppTextSize.xxs,
@@ -304,6 +301,8 @@ class _RedisExplorerState extends ConsumerState<RedisExplorer> {
             flex: 2,
             child: Text(
               item.ttl,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: AppColors.textSecondary,
                 fontSize: AppTextSize.xxs,
@@ -311,8 +310,8 @@ class _RedisExplorerState extends ConsumerState<RedisExplorer> {
             ),
           ),
           const SizedBox(width: 12),
-          Expanded(
-            flex: 1,
+          SizedBox(
+            width: _actionWidth,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [

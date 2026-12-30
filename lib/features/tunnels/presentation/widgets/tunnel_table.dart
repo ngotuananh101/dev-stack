@@ -1,5 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../shared/widgets/adaptive_table.dart';
+
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_size.dart';
 import '../../../../shared/utils/action_row_layout.dart';
@@ -60,37 +64,18 @@ class TunnelTable extends StatelessWidget {
           firstGap: 6,
         );
 
-        return Container(
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Column(
-            children: [
-              _buildHeader(plan),
-              if (tunnels.isEmpty)
-                _buildEmptyState()
-              else
-                Expanded(
-                  child: ListView.builder(
-                    itemCount: tunnels.length,
-                    itemBuilder: (context, index) {
-                      final tunnel = tunnels[index];
-                      final session = sessions[tunnel.id];
-                      return _buildRow(
-                        context,
-                        availableWidth,
-                        tunnel,
-                        session,
-                        plan,
-                        index == tunnels.length - 1,
-                      );
-                    },
-                  ),
-                ),
-            ],
+        return AdaptiveTable<TunnelModel>(
+          header: _buildHeader(plan),
+          items: tunnels,
+          rowHeight: 48,
+          emptyState: _buildEmptyState(),
+          rowBuilder: (tunnel, last) => _buildRow(
+            context,
+            availableWidth,
+            tunnel,
+            sessions[tunnel.id],
+            plan,
+            last,
           ),
         );
       },
@@ -190,7 +175,7 @@ class TunnelTable extends StatelessWidget {
     final isNgrok = tunnel.provider == 'ngrok';
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         border: isLast
             ? null
@@ -396,7 +381,12 @@ class TunnelTable extends StatelessWidget {
         icon: LucideIcons.list,
         style: AppButtonStyle.secondary,
       ),
-      RowAction.icon('Edit', () => onEdit(tunnel), icon: LucideIcons.edit, style: AppButtonStyle.secondary),
+      RowAction.icon(
+        'Edit',
+        () => onEdit(tunnel),
+        icon: LucideIcons.edit,
+        style: AppButtonStyle.secondary,
+      ),
       RowAction.icon(
         'Delete',
         () => onDelete(tunnel),
@@ -503,6 +493,8 @@ class TunnelTable extends StatelessWidget {
             status == TunnelStatus.downloadingBinary
                 ? 'Downloading binary...'
                 : 'Connecting...',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               color: AppColors.textSecondary,
               fontSize: AppTextSize.xxs,

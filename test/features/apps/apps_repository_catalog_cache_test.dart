@@ -133,7 +133,7 @@ void main() {
       ? 'Requires the Linux catalog'
       : false;
 
-  test('legacy Linux cache adds only bundled Compass and retains its installed state', () async {
+  test('legacy Linux cache adds bundled Rust and Compass and retains its installed state', () async {
     final db = openTestDatabase();
     final location = p.join(supportDir.path, 'installed', 'compass');
     final executable = p.join(location, 'MongoDB Compass');
@@ -160,7 +160,7 @@ void main() {
     final apps = await repository('{}', db).getAll();
     expect(
       apps.map((app) => app.appId),
-      unorderedEquals(['redis', 'mongodb-compass']),
+      unorderedEquals(['redis', 'mongodb-compass', 'rust']),
     );
     final redis = apps.singleWhere((app) => app.appId == 'redis');
     expect(redis.name, 'Cached Redis');
@@ -191,7 +191,9 @@ void main() {
         ]),
       );
 
-      final compass = (await repository('{}', db).getAll()).single;
+      final apps = await repository('{}', db).getAll();
+      expect(apps.map((a) => a.appId), unorderedEquals(['mongodb-compass','rust']));
+      final compass = apps.singleWhere((a) => a.appId == 'mongodb-compass');
       expect(compass.appId, 'mongodb-compass');
       expect(compass.name, 'Cached Compass');
       expect(compass.versions, ['1.88.0']);

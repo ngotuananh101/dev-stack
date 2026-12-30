@@ -474,7 +474,7 @@ class PathService {
     return '@echo off\r\n"$targetPath" %*\r\nexit /b %ERRORLEVEL%\r\n';
   }
 
-  @visibleForTesting
+  /// Quotes one value as a single POSIX shell word.
   static String shellSingleQuote(String value) {
     return "'${value.replaceAll("'", "'\\''")}'";
   }

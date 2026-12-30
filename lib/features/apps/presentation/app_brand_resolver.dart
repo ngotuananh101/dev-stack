@@ -37,6 +37,7 @@ class AppBrandResolver {
     if (id.contains('python') || id.contains('pyenv')) return 'python';
     if (id.contains('heidisql')) return 'heidisql';
     if (id.contains('compass')) return 'mongodb';
+    if (id == 'rust') return 'rust';
     if (id.contains('rustfs')) return 'rustfs';
     if (id.contains('meilisearch')) return 'meilisearch';
     if (id.contains('elasticsearch')) return 'elasticsearch';
@@ -69,6 +70,7 @@ class AppBrandResolver {
     if (id.contains('mysql')) return const Color(0xFF4479A1);
     if (id.contains('postgresql')) return const Color(0xFF336791);
     if (id.contains('cloud')) return const Color(0xFF58A6FF);
+    if (id == 'rust') return const Color(0xFFCE422B);
     if (id.contains('rustfs')) return const Color(0xFFE67E22);
     if (id.contains('meilisearch')) return const Color(0xFFFF5E5E);
     if (id.contains('elasticsearch')) return const Color(0xFF005A9E);
@@ -86,7 +88,9 @@ class AppBrandResolver {
   /// Returns the fallback [IconData] used when the icon asset file is missing.
   static IconData fallbackIcon(String appId) {
     final id = appId.toLowerCase();
-    if (id.contains('python') || id.contains('pyenv')) return Icons.code;
+    if (id == 'rust' || id.contains('python') || id.contains('pyenv')) {
+      return Icons.code;
+    }
     if (id.contains('node')) return Icons.javascript;
     if (id == 'go' || id.contains('flutter')) return Icons.code;
     if (id == 'java') return Icons.coffee;

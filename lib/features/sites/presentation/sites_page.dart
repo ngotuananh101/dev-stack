@@ -162,6 +162,7 @@ class _SitesPageState extends ConsumerState<SitesPage> {
         }).toList();
 
         return SiteTable(
+          key: ValueKey(_searchQuery),
           sites: filteredSites,
           selectedIds: _selectedSiteIds,
           onEdit: (site) => _showSiteDialog(site),
@@ -207,8 +208,9 @@ class _SitesPageState extends ConsumerState<SitesPage> {
         await _runBatch(
           title: 'Deleting Sites',
           total: idsToDelete.length,
-          run: (onProgress, token) =>
-              ref.read(sitesProvider.notifier).deleteSitesBatch(
+          run: (onProgress, token) => ref
+              .read(sitesProvider.notifier)
+              .deleteSitesBatch(
                 idsToDelete,
                 onProgress: onProgress,
                 cancel: token,
@@ -239,9 +241,7 @@ class _SitesPageState extends ConsumerState<SitesPage> {
     if (!mounted) return;
     if (path == null) return;
 
-    final folders = ref
-        .read(sitesProvider.notifier)
-        .listDirectSubfolders(path);
+    final folders = ref.read(sitesProvider.notifier).listDirectSubfolders(path);
 
     if (folders.isEmpty) {
       if (mounted) {
@@ -271,8 +271,9 @@ class _SitesPageState extends ConsumerState<SitesPage> {
           await _runBatch(
             title: 'Creating Sites',
             total: folders.length,
-            run: (onProgress, token) =>
-                ref.read(sitesProvider.notifier).createSitesFromFolders(
+            run: (onProgress, token) => ref
+                .read(sitesProvider.notifier)
+                .createSitesFromFolders(
                   folders: folders,
                   template: template,
                   onProgress: onProgress,
@@ -336,14 +337,11 @@ class _SitesPageState extends ConsumerState<SitesPage> {
     navigator.push(route);
 
     try {
-      final result = await run(
-        (p) {
-          // A late workflow event must not write through a disposed notifier.
-          if (!mounted) return;
-          progress.value = p;
-        },
-        token,
-      );
+      final result = await run((p) {
+        // A late workflow event must not write through a disposed notifier.
+        if (!mounted) return;
+        progress.value = p;
+      }, token);
       if (!mounted) return;
       final (message, completedOperation) = summary(result);
       if (completedOperation != null) {

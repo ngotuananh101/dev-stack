@@ -30,6 +30,21 @@
       }
     },
     {
+      "id": "rust",
+      "name": "Rust",
+      "description": "Rust toolchains with Cargo, rustfmt and Clippy.",
+      "category": "runtime",
+      "group_name": "rust",
+      "exec_file": "rustc",
+      "cli_file": "cargo",
+      "versions": {
+        "stable": "https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init"
+      },
+      "sha256": {
+        "stable": "dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13"
+      }
+    },
+    {
       "id": "nodejs",
       "name": "Node.js",
       "description": "JavaScript runtime built on Chrome's V8 engine.",

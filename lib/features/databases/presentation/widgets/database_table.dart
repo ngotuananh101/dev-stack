@@ -1,4 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../shared/widgets/adaptive_table.dart';
+
 import 'package:flutter/services.dart';
 import 'package:dev_stack/core/theme/app_colors.dart';
 import 'package:dev_stack/core/theme/app_text_size.dart';
@@ -6,10 +9,12 @@ import 'package:dev_stack/shared/utils/action_row_layout.dart';
 import 'package:dev_stack/shared/utils/app_dialogs.dart';
 import 'package:dev_stack/shared/widgets/app_button.dart';
 import 'package:dev_stack/shared/widgets/row_action_menu.dart';
+
 import '../../domain/database_record.dart';
 
 class DatabaseTable extends StatelessWidget {
   final List<DatabaseRecord> databases;
+  final bool isLoading;
   final String engineId;
   final Function(DatabaseRecord) onDelete;
   final Function(DatabaseRecord) onEdit;
@@ -17,6 +22,7 @@ class DatabaseTable extends StatelessWidget {
   const DatabaseTable({
     super.key,
     required this.databases,
+    this.isLoading = false,
     required this.engineId,
     required this.onDelete,
     required this.onEdit,
@@ -52,59 +58,33 @@ class DatabaseTable extends StatelessWidget {
         ActionColumnPlan planFor(DatabaseRecord db) =>
             isRedis ? redisPlan : sqlPlan;
 
-        return Container(
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Column(
-            children: [
-              _buildTableHeader(sqlPlan, redisPlan),
-              if (databases.isEmpty)
-                _buildNoData()
-              else
-                Expanded(
-                  child: ListView.builder(
-                    itemCount: databases.length,
-                    itemBuilder: (context, index) {
-                      final db = databases[index];
-                      return _buildTableRow(
-                        context,
-                        availableWidth,
-                        planFor(db),
-                        db,
-                        index == databases.length - 1,
-                      );
-                    },
-                  ),
-                ),
-            ],
-          ),
+        return AdaptiveTable<DatabaseRecord>(
+          header: _buildTableHeader(sqlPlan, redisPlan),
+          items: databases,
+          isLoading: isLoading,
+          rowHeight: 54,
+          emptyState: _buildNoData(),
+          rowBuilder: (db, last) =>
+              _buildTableRow(context, availableWidth, planFor(db), db, last),
         );
       },
     );
   }
 
   Widget _buildNoData() {
-    return Expanded(
-      child: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.folder_open, size: 48, color: AppColors.textMuted),
-            const SizedBox(height: 16),
-            Text(
-              'No Data',
-              style: TextStyle(
-                color: AppColors.textMuted,
-                fontSize: AppTextSize.xs,
-              ),
-            ),
-          ],
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.folder_open, size: 48, color: AppColors.textMuted),
+        const SizedBox(height: 16),
+        Text(
+          'No Data',
+          style: TextStyle(
+            color: AppColors.textMuted,
+            fontSize: AppTextSize.xs,
+          ),
         ),
-      ),
+      ],
     );
   }
 
@@ -183,7 +163,12 @@ class DatabaseTable extends StatelessWidget {
   List<RowAction> _rowActions(DatabaseRecord db) {
     if (isRedis) {
       return [
-        RowAction.icon('Flush DB', () {}, icon: Icons.refresh_rounded, style: AppButtonStyle.danger),
+        RowAction.icon(
+          'Flush DB',
+          () {},
+          icon: Icons.refresh_rounded,
+          style: AppButtonStyle.danger,
+        ),
         RowAction.icon(
           'Clear Record',
           () => onDelete(db),
@@ -225,7 +210,7 @@ class DatabaseTable extends StatelessWidget {
     bool isLast,
   ) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         border: isLast
             ? null

@@ -14,7 +14,6 @@ import 'widgets/database_table.dart';
 import 'widgets/redis_explorer.dart';
 import 'providers/redis_controller.dart';
 
-import '../../../shared/widgets/compact_pagination.dart';
 import '../../../shared/providers/navigation_provider.dart';
 import 'widgets/add_database_modal.dart';
 import 'widgets/add_redis_key_modal.dart';
@@ -34,8 +33,6 @@ class _DatabasesPageState extends ConsumerState<DatabasesPage> {
   AppModel? selectedEngine;
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
-  int _currentPage = 1;
-  final int _itemsPerPage = 10;
 
   // Redis specific state
   int _selectedRedisDb = 0;
@@ -46,7 +43,6 @@ class _DatabasesPageState extends ConsumerState<DatabasesPage> {
     _searchController.addListener(() {
       setState(() {
         _searchQuery = _searchController.text.toLowerCase();
-        _currentPage = 1;
       });
     });
   }
@@ -69,13 +65,6 @@ class _DatabasesPageState extends ConsumerState<DatabasesPage> {
             .fetchByEngine(selectedEngine!.appId);
       }
     }
-  }
-
-  List<DatabaseRecord> _paginateDatabases(List<DatabaseRecord> dbs) {
-    final start = (_currentPage - 1) * _itemsPerPage;
-    final end = (start + _itemsPerPage).clamp(0, dbs.length);
-    if (start >= dbs.length) return [];
-    return dbs.sublist(start, end);
   }
 
   @override
@@ -106,7 +95,6 @@ class _DatabasesPageState extends ConsumerState<DatabasesPage> {
             orElse: () => engines.first,
           );
           if (selectedEngine!.appId != previousId) {
-            _currentPage = 1;
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted) _refreshDatabases();
             });
@@ -147,72 +135,8 @@ class _DatabasesPageState extends ConsumerState<DatabasesPage> {
                                 mongoCompass: tools.mongoCompass,
                               )
                             : databasesAsync.when(
-                                data: (dbs) {
-                                  final filtered = dbs
-                                      .where(
-                                        (d) =>
-                                            d.engineAppId ==
-                                            selectedEngine!.appId,
-                                      )
-                                      .where(
-                                        (d) => d.name.toLowerCase().contains(
-                                          _searchQuery,
-                                        ),
-                                      )
-                                      .toList();
-                                  final totalPages = filtered.isEmpty
-                                      ? 1
-                                      : (filtered.length / _itemsPerPage)
-                                            .ceil();
-                                  // Deleting the last row of the last page
-                                  // (or narrowing a search) used to leave
-                                  // _currentPage past the end, which
-                                  // paginated to an empty list and printed
-                                  // "Showing 11-10 of 10 items".
-                                  if (_currentPage > totalPages) {
-                                    _currentPage = totalPages;
-                                  }
-                                  final paginated = _paginateDatabases(
-                                    filtered,
-                                  );
-                                  final startItem = filtered.isEmpty
-                                      ? 0
-                                      : (_currentPage - 1) * _itemsPerPage + 1;
-                                  final endItem = filtered.isEmpty
-                                      ? 0
-                                      : (_currentPage * _itemsPerPage).clamp(
-                                          0,
-                                          filtered.length,
-                                        );
-
-                                  return Column(
-                                    children: [
-                                      Expanded(
-                                        child: DatabaseTable(
-                                          databases: paginated,
-                                          engineId: selectedEngine?.appId ?? '',
-                                          onDelete: (record) =>
-                                              _handleDelete(record),
-                                          onEdit: (record) =>
-                                              _handleEditDatabase(record),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 16),
-                                      CompactPagination(
-                                        currentPage: _currentPage,
-                                        totalPages: totalPages,
-                                        startItem: startItem,
-                                        endItem: endItem,
-                                        totalItems: filtered.length,
-                                        onPageChanged: (page) =>
-                                            setState(() => _currentPage = page),
-                                      ),
-                                    ],
-                                  );
-                                },
-                                loading: () => const Center(
-                                  child: CircularProgressIndicator(),
-                                ),
+                                data: _buildSqlTable,
+                                loading: () => _buildSqlTable(null),
                                 error: (e, s) =>
                                     Center(child: Text('Error: $e')),
                               ),
@@ -227,6 +151,23 @@ class _DatabasesPageState extends ConsumerState<DatabasesPage> {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, s) => Center(child: Text('Error: $e')),
       ),
+    );
+  }
+
+  Widget _buildSqlTable(List<DatabaseRecord>? records) {
+    final engineId = selectedEngine!.appId;
+    return DatabaseTable(
+      key: ValueKey((engineId, _searchQuery)),
+      isLoading: records == null,
+      databases: [
+        for (final db in records ?? const <DatabaseRecord>[])
+          if (db.engineAppId == engineId &&
+              db.name.toLowerCase().contains(_searchQuery))
+            db,
+      ],
+      engineId: engineId,
+      onDelete: _handleDelete,
+      onEdit: _handleEditDatabase,
     );
   }
 
@@ -366,7 +307,6 @@ class _DatabasesPageState extends ConsumerState<DatabasesPage> {
             onTap: () {
               setState(() {
                 selectedEngine = engine;
-                _currentPage = 1;
               });
               _refreshDatabases();
             },

@@ -111,13 +111,14 @@ final class _DeferredPicker extends FilePickerPlatform {
   }) => completer.future;
 }
 
-List<Override> _overrides(_BatchSpyController controller, FakeSiteRuntime r) => [
-  sitesProvider.overrideWith(() => controller),
-  siteRuntimeProvider.overrideWithValue(r),
-  siteTemplateSourceProvider.overrideWithValue(
-    const AsyncValue.data('{{folder}}.test'),
-  ),
-];
+List<Override> _overrides(_BatchSpyController controller, FakeSiteRuntime r) =>
+    [
+      sitesProvider.overrideWith(() => controller),
+      siteRuntimeProvider.overrideWithValue(r),
+      siteTemplateSourceProvider.overrideWithValue(
+        const AsyncValue.data('{{folder}}.test'),
+      ),
+    ];
 
 /// The page, allowed to be swapped out mid-flow so tests can dispose it while
 /// a picker, confirmation or batch is still pending.
@@ -225,6 +226,40 @@ void main() {
     await tester.pumpAndSettle();
     return runtime;
   }
+
+  testWidgets(
+    'Sites keeps selection across pages and selects all filtered rows',
+    (tester) async {
+      await pumpPage(
+        tester,
+        _BatchSpyController([
+          for (var id = 1; id <= 30; id++) _site(id, 'project-$id.test'),
+          _site(31, 'other.test'),
+        ]),
+      );
+      final boxes = find.byType(Checkbox);
+      await tester.tap(boxes.at(1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.chevron_right));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Checkbox>(boxes.at(1)).value, isFalse);
+      expect(find.text('Delete (1)'), findsOneWidget);
+
+      // The filtered list still spans multiple pages. Search returns to page 1.
+      await tester.enterText(find.byType(TextField), 'project-');
+      await tester.pumpAndSettle();
+      expect(tester.widget<Checkbox>(boxes.at(1)).value, isTrue);
+      await tester.tap(boxes.first);
+      await tester.pumpAndSettle();
+      expect(find.text('Delete (30)'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.chevron_right));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widgetList<Checkbox>(boxes).every((box) => box.value!),
+        isTrue,
+      );
+    },
+  );
 
   testWidgets('bulk delete reports its result and closes only its own '
       'progress route', (tester) async {
@@ -354,9 +389,7 @@ void main() {
   testWidgets('batch create resolves the template and reports its result', (
     tester,
   ) async {
-    FilePickerPlatform.instance = _TestPicker(
-      Uri.directory('/projects'),
-    );
+    FilePickerPlatform.instance = _TestPicker(Uri.directory('/projects'));
     final controller = _BatchSpyController([_site(1, 'a.test')])
       ..spy.folders = _twoFolders;
     controller.spy.onCreate = (progress, token) async =>
@@ -365,10 +398,7 @@ void main() {
 
     await tester.tap(find.text('Batch Create'));
     await tester.pumpAndSettle();
-    expect(
-      find.textContaining('Found 2 folders.'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('Found 2 folders.'), findsOneWidget);
     await _confirm(tester, 'CREATE ALL');
     await tester.pumpAndSettle();
 

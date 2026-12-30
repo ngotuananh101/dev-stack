@@ -189,17 +189,12 @@ class AppsRepository {
     String catalogFileName,
   ) async {
     final merged = _mergeCatalogEntries(entries, installedMap);
-    if (!Platform.isLinux ||
-        merged.any((app) => app.appId == 'mongodb-compass')) {
-      return merged;
-    }
-    // A valid cache from the legacy Linux feed can predate Compass.
-    // Keep all other entries and merge Compass with its saved state.
+    // Caches (and older feeds) can predate these bundled tools.
+    final missing = {'rust', if (Platform.isLinux) 'mongodb-compass'}
+      ..removeAll(merged.map((app) => app.appId));
+    if (missing.isEmpty) return merged;
     final bundled = await _loadBundledCatalog(catalogFileName, installedMap);
-    return [
-      ...merged,
-      ...bundled.where((app) => app.appId == 'mongodb-compass'),
-    ];
+    return [...merged, ...bundled.where((app) => missing.contains(app.appId))];
   }
 
   Future<File> _catalogCacheFile() async {

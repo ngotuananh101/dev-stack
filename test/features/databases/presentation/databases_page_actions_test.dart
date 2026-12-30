@@ -15,6 +15,8 @@ import 'package:dev_stack/features/apps/data/apps_provider.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
 import 'package:dev_stack/features/databases/presentation/providers/databases_controller.dart';
 import 'package:dev_stack/features/databases/domain/database_record.dart';
+import 'package:dev_stack/features/databases/domain/database_records.dart';
+import 'package:dev_stack/shared/widgets/compact_pagination.dart';
 import 'package:dev_stack/features/databases/presentation/databases_page.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:material_ui/material_ui.dart';
@@ -70,6 +72,27 @@ List<Override> _appsRuntimeOverrides(
   pathServiceProvider.overrideWithValue(PathService(LogService())),
   if (launcher != null) appLauncherProvider.overrideWithValue(launcher),
 ];
+
+class _DelayedRecords extends Fake implements DatabaseRecords {
+  final refresh = Completer<List<DatabaseRecord>>();
+  final rows = List.generate(
+    30,
+    (i) => DatabaseRecord()
+      ..name = 'row_$i'
+      ..engineAppId = 'mysql'
+      ..username = 'user'
+      ..password = ''
+      ..createdAt = DateTime.utc(2026),
+  );
+  var initial = true;
+
+  @override
+  Future<List<DatabaseRecord>> list(String engineId) async {
+    if (!initial) return refresh.future;
+    initial = false;
+    return rows;
+  }
+}
 
 class _SelectedRecords extends Databases {
   @override
@@ -147,6 +170,43 @@ Future<void> _pumpPage(
 
 void main() {
   setUp(() => TestWidgetsFlutterBinding.ensureInitialized());
+
+  testWidgets('SQL retains page through a delayed refresh of the same engine', (
+    tester,
+  ) async {
+    final mysql = _engine('mysql', 'MySQL');
+    final records = _DelayedRecords();
+    final container = ProviderContainer.test(
+      overrides: [
+        databaseAppsProvider.overrideWithValue(AsyncData([mysql])),
+        databaseErrorProvider.overrideWithValue(null),
+        databaseRecordsProvider.overrideWithValue(records),
+      ],
+    );
+    await _pumpPage(
+      tester,
+      engine: mysql,
+      phpMyAdminInstalled: false,
+      container: container,
+    );
+    await tester.tap(find.byIcon(Icons.chevron_right));
+    await tester.pumpAndSettle();
+    final pending = container
+        .read(databasesProvider.notifier)
+        .fetchByEngine('mysql');
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.textContaining('row_'), findsNothing);
+    records.refresh.complete(records.rows);
+    await tester.pumpAndSettle();
+    await pending;
+    expect(
+      tester
+          .widget<CompactPagination>(find.byType(CompactPagination))
+          .currentPage,
+      2,
+    );
+  });
 
   testWidgets(
     'removing the selected engine loads records for its replacement',

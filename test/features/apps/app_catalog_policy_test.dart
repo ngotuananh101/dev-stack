@@ -86,7 +86,11 @@ class _NeverOwner implements AppCatalogOwner {
   const _NeverOwner();
 
   @override
-  Future<void> toggleInstallation(AppModel app, String? version) async {}
+  Future<void> toggleInstallation(
+    AppModel app,
+    String? version, {
+    Future<bool> Function(String command)? askPermission,
+  }) async {}
 
   @override
   Future<void> togglePath(AppModel app) async {}

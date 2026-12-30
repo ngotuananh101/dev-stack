@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../shared/widgets/adaptive_table.dart';
 import '../../../../shared/utils/action_row_layout.dart';
 import '../../../../shared/utils/app_dialogs.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -12,6 +14,7 @@ import 'app_version_modal.dart';
 import 'service_logs_modal.dart';
 import 'app_settings_modal.dart';
 import 'pyenv_manage_modal.dart';
+import 'rust_manage_modal.dart';
 
 class CompactAppsTable extends StatelessWidget {
   final List<AppModel> apps;
@@ -62,6 +65,7 @@ class CompactAppsTable extends StatelessWidget {
       return Icons.search_rounded;
     }
     if (appId.contains('caddy')) return Icons.dns;
+    if (appId == 'rust') return AppBrandResolver.fallbackIcon(appId);
     return Icons.apps;
   }
 
@@ -89,69 +93,46 @@ class CompactAppsTable extends StatelessWidget {
           gap: 8,
         );
 
-        return Container(
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Column(
-            children: [
-              // Table Header
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceLight,
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(8),
-                  ),
-                  border: Border(bottom: BorderSide(color: AppColors.border)),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(flex: 7, child: _buildHeaderCell('SOFTWARE NAME')),
-                    const SizedBox(width: 12),
-                    Expanded(flex: 5, child: _buildHeaderCell('DESCRIPTION')),
-                    const SizedBox(width: 12),
-                    SizedBox(
-                      width: _statusColumnWidth,
-                      child: _buildHeaderCell('STATUS'),
-                    ),
-                    const SizedBox(width: 12),
-                    SizedBox(
-                      width: _pathColumnWidth,
-                      child: _buildHeaderCell('PATH'),
-                    ),
-                    const SizedBox(width: 12),
-                    SizedBox(
-                      width: actionColumnWidth(plan),
-                      child: _buildHeaderCell(
-                        'OPERATE',
-                        alignment: TextAlign.right,
-                      ),
-                    ),
-                  ],
-                ),
+        return AdaptiveTable<AppModel>(
+          header: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceLight,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(8),
               ),
-              // Table Body — scrollable to prevent overflow
-              Expanded(
-                child: ListView.builder(
-                  physics: const ClampingScrollPhysics(),
-                  itemCount: apps.length,
-                  itemBuilder: (context, index) => _buildAppRow(
-                    context,
-                    availableWidth,
-                    apps[index],
-                    plan,
-                    index == apps.length - 1,
+              border: Border(bottom: BorderSide(color: AppColors.border)),
+            ),
+            child: Row(
+              children: [
+                Expanded(flex: 7, child: _buildHeaderCell('SOFTWARE NAME')),
+                const SizedBox(width: 12),
+                Expanded(flex: 5, child: _buildHeaderCell('DESCRIPTION')),
+                const SizedBox(width: 12),
+                SizedBox(
+                  width: _statusColumnWidth,
+                  child: _buildHeaderCell('STATUS'),
+                ),
+                const SizedBox(width: 12),
+                SizedBox(
+                  width: _pathColumnWidth,
+                  child: _buildHeaderCell('PATH'),
+                ),
+                const SizedBox(width: 12),
+                SizedBox(
+                  width: actionColumnWidth(plan),
+                  child: _buildHeaderCell(
+                    'OPERATE',
+                    alignment: TextAlign.right,
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
+          items: apps,
+          rowHeight: 55,
+          rowBuilder: (app, last) =>
+              _buildAppRow(context, availableWidth, app, plan, last),
         );
       },
     );
@@ -181,7 +162,6 @@ class CompactAppsTable extends StatelessWidget {
     bool isLast,
   ) {
     return Container(
-      height: 55,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         border: isLast
@@ -233,25 +213,33 @@ class CompactAppsTable extends StatelessWidget {
                           if (app.isInstalled &&
                               app.installedVersion != null) ...[
                             const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 1,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.primary.withValues(
-                                  alpha: 0.08,
-                                ),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(
-                                app.installedVersion?.toLowerCase() == 'latest'
-                                    ? 'latest'
-                                    : 'v${app.installedVersion}',
-                                style: const TextStyle(
-                                  fontSize: AppTextSize.xxxs,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.primary,
+                            Flexible(
+                              child: Tooltip(
+                                message: app.installedVersion!,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                    vertical: 1,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.primary.withValues(
+                                      alpha: 0.08,
+                                    ),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    app.installedVersion?.toLowerCase() ==
+                                            'latest'
+                                        ? 'latest'
+                                        : 'v${app.installedVersion}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: AppTextSize.xxxs,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -505,6 +493,23 @@ class CompactAppsTable extends StatelessWidget {
   /// them into a single '…' menu when the row gets narrow.
   List<RowAction> _buildAppActions(BuildContext context, AppModel app) {
     return [
+      if (app.appId == 'rust' && app.isInstalled)
+        RowAction.icon(
+          'Manage Rust Toolchains',
+          () => showDialog<void>(
+            context: context,
+            barrierDismissible: false,
+            builder: (dialogContext) => Dialog(
+              backgroundColor: Colors.transparent,
+              child: RustManageModal(
+                app: app,
+                onClose: () => Navigator.of(dialogContext).pop(),
+              ),
+            ),
+          ),
+          icon: Icons.list_alt_rounded,
+          style: AppButtonStyle.secondary,
+        ),
       if (app.appId == 'pyenv' && app.isInstalled)
         RowAction.icon(
           'Manage Python Versions',
@@ -514,12 +519,17 @@ class CompactAppsTable extends StatelessWidget {
         ),
       if (app.isInstalled) ...[
         if (app.hasUpdateAvailable)
-          RowAction.icon('Update to new patch', () {
-            // Legacy compatible-patch entry: it only offers the compatible
-            // versions; the picker still opens with no version selected and
-            // nothing starts until the user presses Install.
-            _showVersionModal(context, app, isUpdate: true);
-          }, icon: Icons.refresh_rounded, style: AppButtonStyle.warning),
+          RowAction.icon(
+            'Update to new patch',
+            () {
+              // Legacy compatible-patch entry: it only offers the compatible
+              // versions; the picker still opens with no version selected and
+              // nothing starts until the user presses Install.
+              _showVersionModal(context, app, isUpdate: true);
+            },
+            icon: Icons.refresh_rounded,
+            style: AppButtonStyle.warning,
+          ),
         if (app.isService)
           RowAction.icon(
             'View Logs',
@@ -540,15 +550,21 @@ class CompactAppsTable extends StatelessWidget {
           icon: Icons.settings_outlined,
           style: AppButtonStyle.secondary,
         ),
-        RowAction.icon('Uninstall', () {
-          AppDialogs.showConfirm(
-            context: context,
-            title: 'Uninstall App',
-            text:
-                'Are you sure you want to uninstall ${app.name}?\nThis will delete all files.',
-            onConfirm: () => onToggleInstall(app, null),
-          );
-        }, icon: Icons.delete_outline_rounded, style: AppButtonStyle.danger),
+        RowAction.icon(
+          'Uninstall',
+          () {
+            AppDialogs.showConfirm(
+              context: context,
+              title: 'Uninstall App',
+              text: app.appId == 'rust'
+                  ? 'Remove Rust and all managed toolchains? Cargo packages, settings and credentials will be kept.'
+                  : 'Are you sure you want to uninstall ${app.name}?\nThis will delete all files.',
+              onConfirm: () => onToggleInstall(app, null),
+            );
+          },
+          icon: Icons.delete_outline_rounded,
+          style: AppButtonStyle.danger,
+        ),
       ] else if (app.status == 'installing')
         RowAction.button('INSTALLING...', null, style: AppButtonStyle.success)
       else

@@ -1,14 +1,21 @@
 import 'dart:async';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
+import '../../core/config/app_config.dart';
 import '../../core/services/log_service.dart';
 import '../../core/services/path_service.dart';
 import '../../core/services/pyenv_build_deps.dart';
 import '../../features/apps/application/app_installation_workflow.dart';
 import '../../features/apps/application/app_runtime_workflow.dart';
 import '../../features/apps/application/pyenv_workflow.dart';
+import '../../features/apps/application/rust_workflow.dart';
+import '../../features/apps/data/rust_host.dart';
+import '../../features/apps/data/rust_runtime.dart';
 import '../../features/apps/data/app_editor_files_adapter.dart';
 import '../../features/apps/data/app_installation_bindings.dart';
 import '../../features/apps/data/app_installer_service.dart';
@@ -77,6 +84,7 @@ List<Override> appsOverrides({
   void Function(String message)? logInfo,
   AppEditorFiles? editorFiles,
   AppPhpExtensions? phpExtensions,
+  RustWorkflow Function(Ref)? rustWorkflow,
   AppPyenv? pyenv,
   AppPyenvWorkflow Function({required bool Function() canAsk})? pyenvWorkflow,
   Future<bool> Function()? allowLanAccess,
@@ -101,6 +109,10 @@ List<Override> appsOverrides({
   ),
   appCatalogLogInfoProvider.overrideWithValue(
     logInfo ?? (message) => unawaited(AppLogger.info(message)),
+  ),
+  rustWorkflowProvider.overrideWith(rustWorkflow ?? _buildRustWorkflow),
+  appRustControllerProvider.overrideWith(
+    (ref) => ref.watch(rustWorkflowProvider),
   ),
   appInstallationWorkflowProvider.overrideWith(_buildInstallationWorkflow),
   appRuntimeWorkflowProvider.overrideWith(_buildRuntimeWorkflow),
@@ -231,8 +243,15 @@ class _AppsCatalogOwner implements AppCatalogOwner {
   final Apps _apps;
 
   @override
-  Future<void> toggleInstallation(AppModel app, String? version) =>
-      _apps.toggleInstallation(app, version: version);
+  Future<void> toggleInstallation(
+    AppModel app,
+    String? version, {
+    Future<bool> Function(String command)? askPermission,
+  }) => _apps.toggleInstallation(
+    app,
+    version: version,
+    askPermission: askPermission,
+  );
 
   @override
   Future<void> togglePath(AppModel app) => _apps.togglePath(app);
@@ -274,4 +293,20 @@ class _AppsVersionCatalog implements AppVersionCatalog {
       orElse: () => throw Exception('App not found'),
     );
   }
+}
+
+RustWorkflow _buildRustWorkflow(Ref ref) {
+  final host = RustHost.current();
+  final prerequisites = RustPrerequisites(host);
+  return RustWorkflow(
+    runtime: RustRuntime(
+      root: p.join(AppConfig.appsDir, 'rust'),
+      host: host,
+      environment: Platform.environment,
+    ),
+    store: RepositoryInstallationStore(ref.read(appsRepositoryProvider.future)),
+    prerequisite: prerequisites.check,
+    installPrerequisite: prerequisites.install,
+    publish: (_) => ref.read(appsProvider.notifier).notifyUpdate(force: true),
+  );
 }

@@ -1,4 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../shared/widgets/adaptive_table.dart';
+
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../core/theme/app_colors.dart';
@@ -51,32 +54,12 @@ class CronTable extends StatelessWidget {
           firstGap: 6,
         );
 
-        return Container(
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Column(
-            children: [
-              _buildHeader(plan),
-              if (jobs.isEmpty)
-                _buildEmptyState()
-              else
-                Expanded(
-                  child: ListView.builder(
-                    itemCount: jobs.length,
-                    itemBuilder: (context, index) => _buildRow(
-                      jobs[index],
-                      availableWidth,
-                      plan,
-                      index == jobs.length - 1,
-                    ),
-                  ),
-                ),
-            ],
-          ),
+        return AdaptiveTable<CronJob>(
+          header: _buildHeader(plan),
+          items: jobs,
+          rowHeight: 56,
+          emptyState: _buildEmptyState(),
+          rowBuilder: (job, last) => _buildRow(job, availableWidth, plan, last),
         );
       },
     );
@@ -174,7 +157,7 @@ class CronTable extends StatelessWidget {
         : 'Invalid schedule';
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         border: isLast
             ? null
