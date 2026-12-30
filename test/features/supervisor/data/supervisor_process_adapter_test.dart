@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dev_stack/core/config/app_config.dart';
 import 'package:dev_stack/features/supervisor/data/supervisor_process_adapter.dart';
 import 'package:dev_stack/features/supervisor/domain/supervisor_process.dart';
 import 'package:dev_stack/features/supervisor/domain/supervisor_program.dart';
@@ -15,6 +19,34 @@ class _Process implements SupervisedProcess {
 }
 
 void main() {
+  test(
+    'non-login shell resolves PHP from the configured Ponta bin directory',
+    () async {
+      final previous = AppConfig.baseDir;
+      final root = await Directory.systemTemp.createTemp('ponta supervisor ');
+      addTearDown(() async {
+        AppConfig.initialize(baseDir: previous);
+        await root.delete(recursive: true);
+      });
+      AppConfig.initialize(baseDir: root.path);
+      final bin = await Directory('${root.path}/bin').create();
+      final php = await Link('${bin.path}/php').create('/bin/true');
+
+      // Resolve the command without executing any PHP installed on the host.
+      final process = await const SupervisorProcessAdapter().spawn(
+        SupervisorProgram(name: 'worker', command: 'command -v php'),
+      );
+      final (code, output, errors) = await (
+        process.exitCode,
+        process.stdout.transform(utf8.decoder).join(),
+        process.stderr.transform(utf8.decoder).join(),
+      ).wait;
+      expect(code, 0, reason: errors);
+      expect(output.trim(), php.path);
+    },
+    skip: !Platform.isLinux,
+  );
+
   for (final windows in [true, false]) {
     test(
       '${windows ? 'Windows' : 'POSIX'} launch keeps command and environment',

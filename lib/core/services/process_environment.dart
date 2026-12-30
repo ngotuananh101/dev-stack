@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import '../config/app_config.dart';
+
 /// Builds the environment for a spawned CLI / supervised process.
 ///
 /// A process launched from a desktop app inherits a minimal environment with
@@ -16,7 +18,12 @@ Map<String, String> buildEnrichedEnvironment({Map<String, String>? extra}) {
   final pathSeparator = Platform.isWindows ? ';' : ':';
   final currentPath = env['PATH'] ?? '';
 
-  final extraPaths = <String>[];
+  // Add to PATH creates shims here, but a running desktop app does not pick
+  // up shell profile changes. Prefer the configured shims over system tools.
+  final bin = Directory(AppConfig.binDir);
+  final extraPaths = <String>[
+    if (bin.isAbsolute && !bin.path.contains(pathSeparator)) bin.path,
+  ];
   if (Platform.isLinux || Platform.isMacOS) {
     extraPaths.addAll([
       '$home/.nvm/versions/node/current/bin',
