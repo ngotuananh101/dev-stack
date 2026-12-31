@@ -38,20 +38,21 @@ final class SqliteTunnelsStore implements TunnelStore {
       tunnel.authToken,
       tunnel.customDomain,
       sqliteBool(tunnel.autoStart),
+      sqliteBool(tunnel.forceHttp2),
       sqliteTime(tunnel.createdAt),
       sqliteTime(tunnel.lastActiveAt),
     ];
     final rows = tunnel.id == 0
         ? _db.select('''
 INSERT INTO tunnels (name, provider, target_type, target_site_domain, target_port,
-  auth_token, custom_domain, auto_start, created_at, last_active_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *
+  auth_token, custom_domain, auto_start, force_http2, created_at, last_active_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *
 ''', values)
         : _db.select(
             '''
 UPDATE tunnels SET name = ?, provider = ?, target_type = ?, target_site_domain = ?,
   target_port = ?, auth_token = ?, custom_domain = ?, auto_start = ?,
-  created_at = ?, last_active_at = ? WHERE id = ? RETURNING *
+  force_http2 = ?, created_at = ?, last_active_at = ? WHERE id = ? RETURNING *
 ''',
             [...values, tunnel.id],
           );
@@ -74,6 +75,7 @@ UPDATE tunnels SET name = ?, provider = ?, target_type = ?, target_site_domain =
     authToken: row['auth_token'] as String?,
     customDomain: row['custom_domain'] as String?,
     autoStart: row['auto_start'] == 1,
+    forceHttp2: row['force_http2'] == 1,
     createdAt: modelTime(row['created_at'] as int?),
     lastActiveAt: modelTime(row['last_active_at'] as int?),
   );

@@ -49,6 +49,56 @@ void main() {
       expect(args, equals(['tunnel', 'run', '--token', 'cf_token_12345']));
     });
 
+    test('forces HTTP/2 without changing quick port or site routing', () {
+      final tunnel = TunnelModel(
+        name: 'Quick',
+        targetType: 'port',
+        targetPort: 8080,
+        forceHttp2: true,
+      );
+      expect(driver.buildStartArguments(tunnel), [
+        'tunnel',
+        '--protocol',
+        'http2',
+        '--url',
+        'http://127.0.0.1:8080',
+        '--no-tls-verify',
+      ]);
+      tunnel
+        ..targetType = 'site'
+        ..targetSiteDomain = 'demo.test';
+      expect(driver.buildStartArguments(tunnel), [
+        'tunnel',
+        '--protocol',
+        'http2',
+        '--url',
+        'http://127.0.0.1:80',
+        '--no-tls-verify',
+        '--http-host-header=demo.test',
+      ]);
+    });
+
+    test('places HTTP/2 before run for explicit and default tokens', () {
+      final tunnel = TunnelModel(name: 'Named', forceHttp2: true);
+      expect(driver.buildStartArguments(tunnel, defaultToken: 'default'), [
+        'tunnel',
+        '--protocol',
+        'http2',
+        'run',
+        '--token',
+        'default',
+      ]);
+      tunnel.authToken = ' explicit ';
+      expect(driver.buildStartArguments(tunnel, defaultToken: 'default'), [
+        'tunnel',
+        '--protocol',
+        'http2',
+        'run',
+        '--token',
+        'explicit',
+      ]);
+    });
+
     test('parses public URL from cloudflared log line', () {
       const logLine =
           '2026-09-07T05:22:00Z INF +--------------------------------------------------------------------------------------------+';

@@ -1,6 +1,12 @@
 import 'package:sqlite3/sqlite3.dart';
 
-const sqliteSchemaVersion = 1;
+const sqliteSchemaVersion = 2;
+
+void migrateSqliteV1ToV2(Database db) {
+  db.execute(
+    'ALTER TABLE tunnels ADD COLUMN force_http2 INTEGER NOT NULL DEFAULT 0',
+  );
+}
 
 void createSqliteSchema(Database db, String defaultBaseDir) {
   db.execute('''
@@ -70,7 +76,8 @@ CREATE TABLE tunnels (
   custom_domain TEXT,
   auto_start INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER,
-  last_active_at INTEGER
+  last_active_at INTEGER,
+  force_http2 INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX tunnels_provider ON tunnels(provider);
 CREATE TABLE cron_jobs (

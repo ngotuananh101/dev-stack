@@ -89,15 +89,17 @@ final class AppDatabase {
         switch (version) {
           case 0:
             createSqliteSchema(db, defaultBaseDir);
-            db.execute('PRAGMA user_version = $sqliteSchemaVersion');
+          case 1:
+            migrateSqliteV1ToV2(db);
           case sqliteSchemaVersion:
-            break;
+            return;
           default:
             throw DatabaseOpenException(
               DatabaseOpenFailure.unsupportedSchema,
               schemaVersion: version as int,
             );
         }
+        db.execute('PRAGMA user_version = $sqliteSchemaVersion');
       });
       return database;
     } on SqliteException catch (error) {

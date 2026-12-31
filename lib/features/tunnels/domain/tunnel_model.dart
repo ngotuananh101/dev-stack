@@ -13,6 +13,7 @@ class TunnelModel {
   String? customDomain;
 
   bool autoStart = false;
+  bool forceHttp2;
 
   DateTime? createdAt;
   DateTime? lastActiveAt;
@@ -27,6 +28,7 @@ class TunnelModel {
     this.authToken,
     this.customDomain,
     this.autoStart = false,
+    this.forceHttp2 = false,
     this.createdAt,
     this.lastActiveAt,
   });

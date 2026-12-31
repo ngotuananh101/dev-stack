@@ -31,6 +31,7 @@ class _CreateTunnelModalState extends ConsumerState<CreateTunnelModal> {
   late String _targetType;
   late String _provider;
   late bool _autoStart;
+  late bool _forceHttp2;
   bool _isCustomSite = false;
 
   @override
@@ -54,6 +55,7 @@ class _CreateTunnelModalState extends ConsumerState<CreateTunnelModal> {
     _targetType = initial?.targetType ?? 'site';
     _provider = initial?.provider ?? 'cloudflare';
     _autoStart = initial?.autoStart ?? false;
+    _forceHttp2 = initial?.forceHttp2 ?? false;
   }
 
   @override
@@ -89,6 +91,7 @@ class _CreateTunnelModalState extends ConsumerState<CreateTunnelModal> {
           ? null
           : _customDomainController.text.trim(),
       autoStart: _autoStart,
+      forceHttp2: _provider == 'cloudflare' && _forceHttp2,
       createdAt: isEditing ? widget.initialTunnel!.createdAt : DateTime.now(),
       lastActiveAt: isEditing ? widget.initialTunnel!.lastActiveAt : null,
     );
@@ -231,55 +234,24 @@ class _CreateTunnelModalState extends ConsumerState<CreateTunnelModal> {
                       ),
                       const SizedBox(height: 18),
 
-                      // Auto start toggle card
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
+                      if (_provider == 'cloudflare') ...[
+                        _buildToggleCard(
+                          switchKey: const ValueKey('forceHttp2'),
+                          icon: LucideIcons.cloud,
+                          title: 'Force HTTP/2',
+                          description: 'Use TCP instead of QUIC on the next connection to Cloudflare.',
+                          value: _forceHttp2,
+                          onChanged: (v) => setState(() => _forceHttp2 = v),
                         ),
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceLight.withValues(alpha: 0.5),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: AppColors.border),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              LucideIcons.playCircle,
-                              size: 16,
-                              color: AppColors.textSecondary,
-                            ),
-                            const SizedBox(width: 10),
-                            const Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Auto start on app launch',
-                                    style: TextStyle(
-                                      color: AppColors.textPrimary,
-                                      fontSize: AppTextSize.xs,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                  SizedBox(height: 2),
-                                  Text(
-                                    'Automatically connect when DevStack opens',
-                                    style: TextStyle(
-                                      color: AppColors.textMuted,
-                                      fontSize: AppTextSize.xs,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Switch(
-                              value: _autoStart,
-                              activeThumbColor: AppColors.success,
-                              onChanged: (v) => setState(() => _autoStart = v),
-                            ),
-                          ],
-                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      _buildToggleCard(
+                        icon: LucideIcons.playCircle,
+                        title: 'Auto start on app launch',
+                        description:
+                            'Automatically connect when DevStack opens',
+                        value: _autoStart,
+                        onChanged: (v) => setState(() => _autoStart = v),
                       ),
                     ],
                   ),
@@ -316,6 +288,59 @@ class _CreateTunnelModalState extends ConsumerState<CreateTunnelModal> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildToggleCard({
+    Key? switchKey,
+    required IconData icon,
+    required String title,
+    required String description,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceLight.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 16, color: AppColors.textSecondary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: AppTextSize.xs,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  description,
+                  style: const TextStyle(
+                    color: AppColors.textMuted,
+                    fontSize: AppTextSize.xs,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Switch(
+            key: switchKey,
+            value: value,
+            activeThumbColor: AppColors.success,
+            onChanged: onChanged,
+          ),
+        ],
       ),
     );
   }

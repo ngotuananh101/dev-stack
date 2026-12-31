@@ -112,14 +112,26 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Target Port'), findsOneWidget);
+      expect(find.text('Force HTTP/2'), findsOneWidget);
+      expect(
+        tester.widget<Switch>(find.byKey(const ValueKey('forceHttp2'))).value,
+        isFalse,
+      );
+      await tester.tap(find.text('Cloudflare'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ngrok').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Force HTTP/2'), findsNothing);
     });
   });
 
   group('CreateTunnelModal submission', () {
     Future<TunnelModel?> openAndSave(
       WidgetTester tester,
-      _RecordingSave save,
-    ) async {
+      _RecordingSave save, {
+      TunnelModel? initial,
+      Future<void> Function()? beforeSave,
+    }) async {
       await tester.binding.setSurfaceSize(const Size(1080, 720));
       addTearDown(() => tester.binding.setSurfaceSize(const Size(800, 600)));
 
@@ -134,7 +146,7 @@ void main() {
           ],
           child: MaterialApp(
             home: _ModalHost(
-              initial: _draft()..id = 7,
+              initial: initial ?? (_draft()..id = 7),
               onResult: (value) => result = value,
             ),
           ),
@@ -142,10 +154,54 @@ void main() {
       );
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
+      await beforeSave?.call();
       await tester.tap(find.text('Save Changes'));
       await tester.pumpAndSettle();
       return result;
     }
+
+    testWidgets('saves the HTTP/2 choice independently of auto-start', (
+      tester,
+    ) async {
+      final save = _RecordingSave();
+      await openAndSave(
+        tester,
+        save,
+        beforeSave: () async {
+          final toggle = find.byKey(const ValueKey('forceHttp2'));
+          await tester.ensureVisible(toggle);
+          await tester.tap(toggle);
+          await tester.pumpAndSettle();
+        },
+      );
+      expect(save.saved.single.forceHttp2, isTrue);
+      expect(save.saved.single.autoStart, isFalse);
+    });
+
+    testWidgets('restores HTTP/2 on edit but clears it when saving ngrok', (
+      tester,
+    ) async {
+      final save = _RecordingSave();
+      await openAndSave(
+        tester,
+        save,
+        initial: _draft()..forceHttp2 = true,
+        beforeSave: () async {
+          expect(
+            tester
+                .widget<Switch>(find.byKey(const ValueKey('forceHttp2')))
+                .value,
+            isTrue,
+          );
+          await tester.tap(find.text('Cloudflare'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Ngrok').last);
+          await tester.pumpAndSettle();
+        },
+      );
+      expect(save.saved.single.provider, 'ngrok');
+      expect(save.saved.single.forceHttp2, isFalse);
+    });
 
     testWidgets('pops the submitted draft, not the persisted row', (
       tester,

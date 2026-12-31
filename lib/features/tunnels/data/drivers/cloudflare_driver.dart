@@ -28,13 +28,18 @@ class CloudflareDriver implements TunnelDriver {
   @override
   List<String> buildStartArguments(TunnelModel tunnel, {String? defaultToken}) {
     final token = tunnel.authToken ?? defaultToken;
+    // Edge transport is a tunnel option, before the optional run subcommand.
+    final command = [
+      'tunnel',
+      if (tunnel.forceHttp2) ...['--protocol', 'http2'],
+    ];
 
     if (token != null && token.trim().isNotEmpty) {
       // Named/token tunnels read their origin (and Host header) from the
       // Cloudflare dashboard ingress config; the local --http-host-header flag
       // only applies to quick (--url) tunnels. Site routing for token tunnels
       // must therefore be configured there (httpHostHeader).
-      return ['tunnel', 'run', '--token', token.trim()];
+      return [...command, 'run', '--token', token.trim()];
     }
 
     // Site tunnels must hit the webserver's HTTP port (80) and carry the
@@ -47,7 +52,7 @@ class CloudflareDriver implements TunnelDriver {
     final port = isSite ? 80 : tunnel.targetPort;
 
     final args = [
-      'tunnel',
+      ...command,
       '--url',
       'http://127.0.0.1:$port',
       '--no-tls-verify',
