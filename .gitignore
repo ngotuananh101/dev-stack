@@ -51,6 +51,4 @@ innosetup/Output/
 /dist/
 .remember/
 .superpowers/
-/docs/*
-!/docs/superpowers/
-!/docs/*.md
+/docs/
