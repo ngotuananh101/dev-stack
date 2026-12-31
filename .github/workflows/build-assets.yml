@@ -469,12 +469,49 @@ jobs:
       - name: List Release Assets
         run: ls -la release-assets/
 
+      - name: Verify release tag matches pubspec version
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.release_tag }}
+        run: |
+          if [ -z "$RELEASE_TAG" ]; then
+            echo "::error::release_tag is required when create_release is enabled."
+            exit 1
+          fi
+          PUBSPEC_VERSION=$(grep -E '^version:\s*[0-9]+\.[0-9]+\.[0-9]+' pubspec.yaml | head -1 | sed -E 's/version:\s*([0-9]+\.[0-9]+\.[0-9]+).*/\1/')
+          if [ "$RELEASE_TAG" != "v$PUBSPEC_VERSION" ]; then
+            echo "::error::Release tag '$RELEASE_TAG' must equal 'v$PUBSPEC_VERSION' (from pubspec.yaml)."
+            exit 1
+          fi
+
+      - name: Sign release manifest
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          RELEASE_TAG: ${{ github.event.inputs.release_tag }}
+        run: |
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "::error::RELEASE_SIGNING_KEY repository secret is not configured; refusing to publish an unsigned release."
+            exit 1
+          fi
+          node scripts/sign-release-manifest.js generate \
+            --assets release-assets \
+            --pubspec pubspec.yaml \
+            --tag "$RELEASE_TAG" \
+            --channel stable \
+            --release-notes "Automated release build (per-format selection)." \
+            --output-dir release-assets
+          node scripts/sign-release-manifest.js verify \
+            --manifest release-assets/release-manifest.json \
+            --signature release-assets/release-manifest.sig \
+            --public-key release-assets/release-manifest.pub.pem \
+            --assets release-assets
+          ls -la release-assets/release-manifest.*
+
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.event.inputs.release_tag }}
         run: |
-          TAG="${RELEASE_TAG:-v$(date +'%Y.%m.%d-%H%M')}"
+          TAG="$RELEASE_TAG"
           echo "Publishing release with tag: $TAG"
           ASSETS=$(ls -1 release-assets/* 2>/dev/null | tr '\n' ' ')
           if [ -z "$ASSETS" ]; then
