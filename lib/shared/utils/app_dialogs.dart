@@ -1,11 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quickalert/models/quickalert_type.dart';
+
 import 'app_alert.dart';
+
 import 'package:toastification/toastification.dart';
+
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_radius.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_size.dart';
+import '../layouts/app_header.dart' show kAppHeaderHeight;
 import 'modal_sizing.dart';
 
 /// The app's two notification shapes.
@@ -18,6 +22,21 @@ import 'modal_sizing.dart';
 /// anchored to the `Scaffold` that owns it, so it disappears when a dialog
 /// closes over it, which is exactly when these messages are emitted.
 class AppDialogs {
+  static final _toastOverlay = GlobalKey<OverlayState>();
+
+  /// Keep the entire notification list out of hit testing, not just its cards.
+  /// The navigator underneath still handles clicks, including modal barriers.
+  static Widget withToasts(Widget child) => Stack(
+    fit: StackFit.expand,
+    children: [
+      child,
+      Positioned.fill(
+        top: kAppHeaderHeight,
+        child: IgnorePointer(child: Overlay(key: _toastOverlay)),
+      ),
+    ],
+  );
+
   static Future<void> showConfirm({
     required BuildContext context,
     required String title,
@@ -148,10 +167,10 @@ class AppDialogs {
       context: context,
       type: type,
       style: ToastificationStyle.flat,
-      // Top right, under the app's own title bar: a toast anchored at the
-      // bottom would sit against the window edge and cover the footer, far
-      // from where the user is looking after an action.
-      alignment: Alignment.topRight,
+      overlayState: _toastOverlay.currentState,
+      alignment: Alignment.topCenter,
+      // The toast list already provides a 12 px top inset.
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
       title: Text(
         message,
         style: const TextStyle(
@@ -174,7 +193,9 @@ class AppDialogs {
         horizontal: AppSpacing.md,
         vertical: AppSpacing.md,
       ),
-      autoCloseDuration: const Duration(seconds: 3),
+      autoCloseDuration: const Duration(milliseconds: 2500),
+      pauseOnHover: false,
+      dragToClose: false,
       closeButton: const ToastCloseButton(showType: CloseButtonShowType.none),
       showProgressBar: false,
       sizeConstraints: const BoxConstraints(minHeight: 0),

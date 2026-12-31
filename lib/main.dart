@@ -6,7 +6,6 @@ import 'package:nativeapi/nativeapi.dart' show Application;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:toastification/toastification.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'core/config/app_brand.dart';
@@ -277,17 +276,13 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // ToastificationWrapper must sit above MaterialApp: it installs the overlay
-    // `toastification.show` draws into and lets that call work without being
-    // handed a context (see AppDialogs).
-    return ToastificationWrapper(
-      child: MaterialApp(
-        title: '$appDisplayName v$appVersion',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.darkTheme,
-        builder: VirtualWindowFrameInit(),
-        home: const MainScreen(),
-      ),
+    return MaterialApp(
+      title: '$appDisplayName v$appVersion',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.darkTheme,
+      builder: (context, child) =>
+          VirtualWindowFrameInit()(context, AppDialogs.withToasts(child!)),
+      home: const MainScreen(),
     );
   }
 }

@@ -1,22 +1,34 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:dev_stack/shared/utils/app_dialogs.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:toastification/toastification.dart';
 
 /// A page with something to call [AppDialogs] from, wrapped the way `main.dart`
 /// wraps the app.
-Widget host(WidgetTester tester, void Function(BuildContext) onTap) {
-  return ToastificationWrapper(
-    child: MaterialApp(
-      theme: ThemeData(brightness: Brightness.dark),
-      home: Scaffold(
-        body: Builder(
-          builder: (context) => TextButton(
-            onPressed: () => onTap(context),
-            child: const Text('act'),
+Widget host(
+  WidgetTester tester,
+  void Function(BuildContext) onTap, {
+  VoidCallback? onPageTap,
+}) {
+  return MaterialApp(
+    builder: (context, child) => AppDialogs.withToasts(child!),
+    theme: ThemeData(brightness: Brightness.dark),
+    home: Scaffold(
+      body: Stack(
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onPageTap,
+            child: const SizedBox.expand(),
           ),
-        ),
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () => onTap(context),
+              child: const Text('act'),
+            ),
+          ),
+        ],
       ),
     ),
   );
@@ -51,21 +63,49 @@ void main() {
     expect(find.text('Saved'), findsOneWidget);
     expect(find.byType(SnackBar), findsNothing);
 
-    // Top right: above the vertical middle, and against the right edge.
-    final toast = tester.getRect(find.text('Saved'));
+    final surface = find
+        .ancestor(of: find.text('Saved'), matching: find.byType(DecoratedBox))
+        .first;
+    final toast = tester.getRect(surface);
     final screen = tester.getRect(find.byType(Scaffold));
-    expect(
-      toast.top,
-      lessThan(screen.center.dy),
-      reason: 'the toast must sit in the top half of the window',
-    );
-    expect(
-      toast.right,
-      greaterThan(screen.center.dx),
-      reason: 'the toast must sit in the right half of the window',
-    );
+    expect(toast.center.dx, closeTo(screen.center.dx, 0.5));
+    expect(toast.top, closeTo(screen.top + 48, 0.5));
 
     await drainToastTimers(tester);
+  });
+
+  testWidgets('clicking through a visible toast reaches the page', (
+    tester,
+  ) async {
+    var taps = 0;
+    await tester.pumpWidget(
+      host(
+        tester,
+        (c) => AppDialogs.showInfoToast(c, 'Starting'),
+        onPageTap: () => taps++,
+      ),
+    );
+    await tapAndSettleToast(tester);
+    await tester.tapAt(tester.getCenter(find.text('Starting')));
+    await tester.pump();
+    expect(taps, 1);
+    expect(find.text('Starting'), findsOneWidget);
+    await drainToastTimers(tester);
+  });
+
+  testWidgets('hover does not extend the 2.5 second timeout', (tester) async {
+    await tester.pumpWidget(
+      host(tester, (c) => AppDialogs.showToast(c, 'Copied')),
+    );
+    await tapAndSettleToast(tester);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: tester.getCenter(find.text('Copied')));
+    await tester.pump(const Duration(milliseconds: 1600));
+    expect(find.text('Copied'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 650));
+    expect(find.text('Copied'), findsNothing);
   });
 
   testWidgets('a neutral message is an info toast', (tester) async {
