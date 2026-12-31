@@ -1,3 +1,8 @@
+import 'package:dev_stack/app/providers/updates_bindings.dart';
+import 'package:dev_stack/features/updates/domain/release.dart';
+
+import '../../updates/fixture.dart';
+
 import 'package:dev_stack/core/theme/app_colors.dart';
 import 'package:dev_stack/features/apps/data/apps_provider.dart';
 import 'package:dev_stack/features/apps/domain/app_model.dart';
@@ -26,6 +31,43 @@ class _StaticAppsNotifier extends Apps {
 void main() {
   setUp(() {
     TestWidgetsFlutterBinding.ensureInitialized();
+  });
+
+  testWidgets('Settings checks for updates only when requested', (
+    tester,
+  ) async {
+    var reads = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsProvider.overrideWith(
+            () => _StaticSettingsNotifier(AppSettings()),
+          ),
+          appsProvider.overrideWith(() => _StaticAppsNotifier()),
+          ...settingsOverrides(),
+          ...updatesOverrides(
+            '1.4.2',
+            platform: 'windows',
+            read: () async {
+              reads++;
+              return Release.parse(fixture());
+            },
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: SettingsPage())),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(reads, 0);
+    final action = find.text('Check for Updates');
+    await tester.ensureVisible(action);
+    await tester.pumpAndSettle();
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    expect(reads, 1);
+    expect(find.text('You’re up to date.'), findsOneWidget);
+    expect(find.text('Installed version: 1.4.2'), findsOneWidget);
+    expect(find.text('View on GitHub'), findsNothing);
   });
 
   testWidgets(

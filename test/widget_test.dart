@@ -13,6 +13,7 @@ import 'package:dev_stack/features/cron/presentation/cron_page.dart';
 import 'package:dev_stack/features/cron/presentation/providers/cron_dependencies.dart';
 import 'package:dev_stack/features/settings/data/settings_provider.dart';
 import 'package:dev_stack/features/settings/domain/app_settings.dart';
+import 'package:dev_stack/features/updates/presentation/providers/updates_controller.dart';
 import 'package:dev_stack/main.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -83,10 +84,13 @@ void main() {
     AppSettings? settings;
     await tester.pumpWidget(
       DatabaseStartup(
+        appVersion: '1.4.1',
         bootstrap: bootstrap,
         ready: (_) => Consumer(
           builder: (context, ref, _) {
             settings = ref.watch(settingsProvider).value;
+            expect(ref.read(updateTargetProvider).installed, '1.4.1');
+            expect(ref.watch(updatesControllerProvider), isNull);
             return const SizedBox.shrink();
           },
         ),
@@ -123,6 +127,7 @@ void main() {
     await runZoned(() async {
       await tester.pumpWidget(
         DatabaseStartup(
+          appVersion: '1.4.1',
           bootstrap: bootstrap,
           ready: (_) => Consumer(
             builder: (context, ref, _) {
@@ -172,6 +177,7 @@ void main() {
     addTearDown(bootstrap.close);
     await tester.pumpWidget(
       DatabaseStartup(
+        appVersion: '1.4.1',
         bootstrap: bootstrap,
         ready: (_) => const SizedBox.shrink(),
       ),
@@ -204,6 +210,7 @@ void main() {
     addTearDown(bootstrap.close);
     await tester.pumpWidget(
       DatabaseStartup(
+        appVersion: '1.4.1',
         bootstrap: bootstrap,
         ready: (context) {
           readyBuilds++;

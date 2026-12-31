@@ -14,6 +14,12 @@ import 'package:dev_stack/features/system/domain/build_info.dart';
 import 'package:dev_stack/features/system/domain/system_info.dart';
 import 'package:dev_stack/features/system/presentation/providers/system_info_dependencies.dart';
 import 'package:dev_stack/features/system/presentation/widgets/system_info_modal.dart';
+import 'package:dev_stack/app/providers/updates_bindings.dart';
+import 'package:dev_stack/features/updates/domain/release.dart';
+import 'package:dev_stack/features/updates/presentation/widgets/updates_modal.dart';
+
+import '../../features/updates/fixture.dart';
+
 import 'package:dev_stack/shared/utils/batch_models.dart';
 import 'package:dev_stack/features/sites/domain/site_model.dart';
 import 'package:dev_stack/features/sites/domain/site_php_option.dart';
@@ -52,6 +58,11 @@ final RecordingOfflineCatalogFeed _offlineFeed = RecordingOfflineCatalogFeed();
 /// Modal read projections avoid host probes and the real app composition.
 List<Override> _modalProjections() => [
   ...appsOverrides(feed: _offlineFeed, logInfo: (_) {}),
+  ...updatesOverrides(
+    '1.4.1',
+    platform: 'linux',
+    read: () async => Release.parse(fixture()),
+  ),
   systemInfoReaderProvider.overrideWithValue(
     () async => SystemInfo(
       rawOutput: '[OS]\nName: Fixture Linux',
@@ -134,6 +145,7 @@ void main() {
     'add redis key': () =>
         AddRedisKeyModal(engine: app, dbIndex: 0, onClose: () {}),
     'system info': () => const SystemInfoModal(),
+    'updates': () => const UpdatesModal(),
     'cron form': () => const CronFormModal(),
     'program form': () => const ProgramFormModal(),
     'create tunnel': () => const CreateTunnelModal(),

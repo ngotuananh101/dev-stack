@@ -13,6 +13,7 @@ import '../../../shared/utils/app_dialogs.dart';
 import '../../../../core/services/ssl_preference.dart'
     show SslInstallProgress, InstallStatus;
 import '../../system/presentation/widgets/system_info_modal.dart';
+import '../../updates/presentation/widgets/updates_modal.dart';
 import 'providers/settings_controller.dart';
 
 import 'package:dev_stack/shared/widgets/app_button.dart';
@@ -158,6 +159,17 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   title: 'System Information',
                   icon: LucideIcons.info,
                   children: [
+                    _buildActionSetting(
+                      title: 'Check for Updates',
+                      subtitle:
+                          'Check GitHub for a newer stable release of $appDisplayName',
+                      icon: LucideIcons.arrowUpCircle,
+                      onTap: () => showDialog<void>(
+                        context: context,
+                        builder: (_) => const UpdatesModal(),
+                      ),
+                    ),
+                    const Divider(color: AppColors.border, height: 32),
                     _buildActionSetting(
                       title: 'View System Details',
                       subtitle: 'OS, Hardware, and environment configuration',

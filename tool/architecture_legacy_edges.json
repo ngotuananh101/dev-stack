@@ -9,7 +9,8 @@
     "tunnels",
     "logs",
     "system",
-    "settings"
+    "settings",
+    "updates"
   ],
   "edges": []
 }

@@ -33,6 +33,8 @@ import 'app/providers/sites_bindings.dart';
 import 'app/providers/supervisor_bindings.dart';
 import 'app/providers/system_bindings.dart';
 import 'app/providers/tunnels_bindings.dart';
+import 'app/providers/updates_bindings.dart';
+import 'features/updates/presentation/providers/updates_controller.dart';
 import 'features/apps/presentation/apps_page.dart';
 import 'features/apps/data/apps_provider.dart';
 import 'features/logs/presentation/logs_page.dart';
@@ -114,6 +116,7 @@ void main(List<String> arguments) async {
   // ignore: riverpod_lint/missing_provider_scope
   runApp(
     DatabaseStartup(
+      appVersion: appVersion,
       bootstrap: DatabaseBootstrap(
         supportDirectory: getApplicationSupportDirectory,
         defaultBaseDir: AppConfig.defaultBaseDir,
@@ -128,10 +131,12 @@ void main(List<String> arguments) async {
 class DatabaseStartup extends StatefulWidget {
   const DatabaseStartup({
     super.key,
+    required this.appVersion,
     required this.bootstrap,
     required this.ready,
   });
 
+  final String appVersion;
   final DatabaseBootstrap bootstrap;
   final WidgetBuilder ready;
 
@@ -194,6 +199,7 @@ class _DatabaseStartupState extends State<DatabaseStartup> {
             ...tunnelsOverrides(),
             ...logsOverrides(),
             ...systemOverrides(),
+            ...updatesOverrides(widget.appVersion),
           ],
           child: Builder(builder: widget.ready),
         );
@@ -313,7 +319,19 @@ class _MainScreenState extends ConsumerState<MainScreen> {
           isActive: () => mounted,
         ).run(),
       );
+      unawaited(_checkForUpdates());
     });
+  }
+
+  Future<void> _checkForUpdates() async {
+    final version = await ref
+        .read(updatesControllerProvider.notifier)
+        .checkAtStartup();
+    if (!mounted || version == null) return;
+    AppDialogs.showInfoToast(
+      context,
+      '$appDisplayName $version is available. See Settings → Check for Updates.',
+    );
   }
 
   /// Starts the SSL root CA workflow without waiting for it.

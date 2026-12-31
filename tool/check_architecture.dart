@@ -372,6 +372,8 @@ const Map<String, String> _dependencySlots = {
       'system',
   'lib/features/tunnels/presentation/providers/tunnels_dependencies.dart':
       'tunnels',
+  'lib/features/updates/presentation/providers/updates_dependencies.dart':
+      'updates',
 };
 
 /// The one provider module each feature's pages and widgets may import.
@@ -399,6 +401,8 @@ const Map<String, String> _presentationControllerModules = {
       'system',
   'lib/features/tunnels/presentation/providers/tunnels_controller.dart':
       'tunnels',
+  'lib/features/updates/presentation/providers/updates_controller.dart':
+      'updates',
 };
 
 /// Decides direct Cron UI imports of inner implementation.
@@ -457,6 +461,7 @@ String? _providerBoundaryRuleFor(String source, String target) {
 
 const Map<String, String> _publicPresentationConsumers = {
   'lib/features/system/presentation/widgets/system_info_modal.dart': 'settings',
+  'lib/features/updates/presentation/widgets/updates_modal.dart': 'settings',
   'lib/features/tunnels/presentation/widgets/create_tunnel_modal.dart': 'sites',
   'lib/features/tunnels/presentation/widgets/tunnel_qr_modal.dart': 'sites',
 };
